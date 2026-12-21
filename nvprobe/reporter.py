@@ -16,6 +16,7 @@ BG = "#0B0E10"
 SURFACE = "#14181B"
 TEXT = "#E8ECEF"
 MUTED = "#7C8791"
+CHART_LABEL = "#C7D2DC"
 BORDER = "rgba(255,255,255,0.08)"
 SIDEBAR_BG = "#0B0E10"
 RADIUS = "8px"
@@ -27,7 +28,344 @@ SERIES_COLORS = [
     "#FF7CB8",
     "#B87CFF",
     "#7CFFF0",
+    "#FF9F43",
+    "#A3E635",
+    "#FF6B6B",
+    "#7C9CFF",
+    "#FFE066",
+    "#E879F9",
 ]
+
+
+# ── Report UI assets (theme, print, sortable tables, sidebar) ──
+
+# Runs in <head> before the page is drawn so a saved light theme never flashes dark.
+_THEME_INIT_SCRIPT = """<script>
+(function () {
+  try {
+    if (localStorage.getItem('nvprobe-theme') === 'light') {
+      document.documentElement.setAttribute('data-theme', 'light');
+    }
+  } catch (e) {}
+})();
+</script>"""
+
+_SORT_CSS = """
+th.sortable-th { cursor: pointer; user-select: none; }
+th.sortable-th .sort-mark { display: inline-block; margin-left: 0.4em; font-size: 0.85em; opacity: 0.35; }
+th.sortable-th:hover .sort-mark { opacity: 0.8; }
+th.sortable-th[data-sort] .sort-mark { opacity: 1; }
+@media print { th.sortable-th .sort-mark { display: none; } }
+"""
+
+_PRINT_CSS = """
+@page { size: A4 portrait; margin: 12mm; }
+@media print {
+  html, body { background: #fff !important; color: #111827 !important;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  :root, html[data-theme] {
+    --bg: #FFFFFF; --surface: #FFFFFF; --text: #111827; --muted: #4B5563;
+    --border: rgba(0,0,0,0.15); --accent: #0B7A3E; --accent-warn: #B45309; --accent-fail: #B91C1C;
+  }
+  .sidebar, #sidebar-toggle, .sidebar-actions, #print-btn, #theme-toggle,
+  .search-input, .chart-toolbar, .theme-btn-compare { display: none !important; }
+  .main-content, body.sidebar-collapsed .main-content {
+    margin-left: 0 !important; padding: 0 !important; max-width: none !important;
+  }
+  .chart { break-inside: avoid; margin: 0.4rem 0; }
+  .chart summary { padding: 0.3rem 0.5rem; }
+  .chart-inner { padding: 0.3rem 0.5rem; max-width: none; margin: 0; }
+  .chart-inner canvas { display: block; margin: 0 auto; max-width: 100% !important;
+    max-height: 85mm !important; width: auto !important; height: auto !important; }
+  /* Dark-theme canvases keep neon colours; map them to a light-friendly palette. */
+  html:not([data-theme="light"]) canvas { filter: invert(1) hue-rotate(180deg) brightness(0.92) saturate(0.85); }
+  .env-card, tr { break-inside: avoid; }
+  h2, h3 { break-after: avoid; }
+  table { font-size: 0.8em; }
+  footer { border-top-color: #ccc; }
+}
+"""
+
+# Wrap the Chart.js constructor so every chart is recolored for the active
+# theme at creation time, and recreated when the theme is toggled (Canvas does
+# not support CSS variables, and chart.update() does not refresh cached
+# element colours).
+_CHART_WRAPPER_SCRIPT = r"""<script>
+(function () {
+  var RealChart = window.Chart;
+  if (!RealChart) return;
+  var PALETTE = [
+    ['#39FF88', '#0B7A3E'],
+    ['#FFB020', '#B45309'],
+    ['#FF5C5C', '#B91C1C'],
+    ['#7C8791', '#4B5563'],
+    ['#C7D2DC', '#111827'],
+    ['#E8ECEF', '#111827'],
+    ['#14181B', '#FFFFFF'],
+    ['#1A1D21', '#FFFFFF'],
+    ['#5CB8FF', '#1D6FB8'],
+    ['#FF7CB8', '#B83280'],
+    ['#B87CFF', '#6D28D9'],
+    ['#7CFFF0', '#0E7490'],
+    ['#FF9F43', '#C2410C'],
+    ['#A3E635', '#4D7C0F'],
+    ['#FF6B6B', '#B91C1C'],
+    ['#7C9CFF', '#3730A3'],
+    ['#FFE066', '#854D0E'],
+    ['#E879F9', '#A21CAF'],
+    ['rgba(255,255,255,0.04)', 'rgba(0,0,0,0.07)'],
+    ['rgba(255,255,255,0.08)', 'rgba(0,0,0,0.15)']
+  ];
+  function mapColours(text, toLight) {
+    var out = text;
+    for (var i = 0; i < PALETTE.length; i++) {
+      var pair = PALETTE[i];
+      var from = toLight ? pair[0] : pair[1];
+      var to = toLight ? pair[1] : pair[0];
+      if (out.indexOf(from) !== -1) out = out.split(from).join(to);
+    }
+    return out;
+  }
+  function recolour(node, toLight) {
+    if (!node || typeof node !== 'object') return;
+    for (var key in node) {
+      if (!Object.prototype.hasOwnProperty.call(node, key)) continue;
+      var val = node[key];
+      if (typeof val === 'string') node[key] = mapColours(val, toLight);
+      else if (val && typeof val === 'object') recolour(val, toLight);
+    }
+  }
+  function isLight() {
+    return document.documentElement.getAttribute('data-theme') === 'light';
+  }
+  window.__nvCharts = [];
+  var byCanvas = new WeakMap();
+  function NvChart(ctx, cfg) {
+    var canvas = ctx && ctx.canvas ? ctx.canvas : (ctx && ctx.getContext ? ctx : null);
+    if (canvas) {
+      // A filter/dropdown re-render creates a new chart on the same canvas; the
+      // old one may have been replaced by a theme-change recreation meanwhile.
+      var prev = byCanvas.get(canvas);
+      if (prev && prev.chart && prev.chart.canvas) prev.chart.destroy();
+    }
+    var light = isLight();
+    if (light) recolour(cfg, true);
+    var chart = new RealChart(ctx, cfg);
+    if (canvas) {
+      var entry = byCanvas.get(canvas);
+      if (entry) {
+        entry.chart = chart;
+        entry.cfg = cfg;
+        entry.light = light;
+      } else {
+        entry = { chart: chart, cfg: cfg, light: light };
+        byCanvas.set(canvas, entry);
+        window.__nvCharts.push(entry);
+      }
+    } else {
+      window.__nvCharts.push({ chart: chart, cfg: cfg, light: light });
+    }
+    return chart;
+  }
+  NvChart.prototype = RealChart.prototype;
+  window.Chart = NvChart;
+
+  // Make destroy() idempotent: filter scripts still hold references to the
+  // chart instances recreated by a theme change and call destroy() on them.
+  var realDestroy = RealChart.prototype.destroy;
+  RealChart.prototype.destroy = function () {
+    if (!this.canvas) return;
+    return realDestroy.call(this);
+  };
+
+  // Hide entries for hidden datasets from the legend (less clutter with many
+  // GPUs/series; visibility is controlled from the chart toolbar dropdowns).
+  try {
+    RealChart.defaults.plugins.legend.labels.filter = function (item) {
+      return !item.hidden;
+    };
+  } catch (e) {}
+
+  window.__npApplyChartTheme = function (toLight) {
+    (window.__nvCharts || []).forEach(function (entry) {
+      if (!entry.chart || !entry.chart.canvas) return;
+      if (entry.light === toLight) return;
+      recolour(entry.cfg, toLight);
+      var canvas = entry.chart.canvas;
+      entry.chart.destroy();
+      entry.chart = new RealChart(canvas, entry.cfg);
+      entry.light = toLight;
+    });
+  };
+})();
+</script>"""
+
+_SORT_SCRIPT = r"""<script>
+(function () {
+  function cellText(td) {
+    var summary = td.querySelector('details > summary');
+    return (summary || td).textContent.replace(/[\u2195\u25b2\u25bc]/g, '').trim();
+  }
+  function cellValue(td) {
+    if (!td) return null;
+    var text = cellText(td);
+    if (text === '' || text === '\u2014' || text === '-') return null;
+    var plain = text.replace(/[,\s%]/g, '');
+    if (/^[-+]?\d+(\.\d+)?$/.test(plain)) return parseFloat(plain);
+    return text.toLowerCase();
+  }
+  document.querySelectorAll('table.sortable').forEach(function (table) {
+    var headRow = table.querySelector('tr');
+    if (!headRow) return;
+    var heads = headRow.querySelectorAll('th');
+    if (!heads.length) return;
+    heads.forEach(function (th, index) {
+      th.classList.add('sortable-th');
+      var mark = document.createElement('span');
+      mark.className = 'sort-mark';
+      mark.textContent = '\u2195';
+      th.appendChild(mark);
+      th.addEventListener('click', function () {
+        var rows = Array.prototype.slice.call(table.querySelectorAll('tr')).slice(1);
+        if (!rows.length) return;
+        var values = rows.map(function (r) { return cellValue(r.cells[index]); });
+        var numeric = values.some(function (v) { return typeof v === 'number'; });
+        var asc = th.dataset.sort ? th.dataset.sort !== 'asc' : !numeric;
+        var order = rows.map(function (_, i) { return i; });
+        order.sort(function (a, b) {
+          var x = values[a], y = values[b];
+          if (x === null || y === null) return x === y ? a - b : (x === null ? 1 : -1);
+          var c = (typeof x === 'number' && typeof y === 'number')
+            ? x - y : String(x).localeCompare(String(y));
+          return (asc ? c : -c) || a - b;
+        });
+        order.forEach(function (i) { table.appendChild(rows[i]); });
+        heads.forEach(function (h) {
+          delete h.dataset.sort;
+          var m = h.querySelector('.sort-mark');
+          if (m) m.textContent = '\u2195';
+        });
+        th.dataset.sort = asc ? 'asc' : 'desc';
+        mark.textContent = asc ? '\u25b2' : '\u25bc';
+      });
+    });
+  });
+})();
+</script>"""
+
+_REPORT_SCRIPT = r"""<script>
+(function () {
+  var html = document.documentElement;
+
+  function applyChartTheme(toLight) {
+    if (window.__npApplyChartTheme) window.__npApplyChartTheme(toLight);
+  }
+  function setLightTheme(light) {
+    if (light) html.setAttribute('data-theme', 'light');
+    else html.removeAttribute('data-theme');
+    applyChartTheme(light);
+  }
+  applyChartTheme(html.getAttribute('data-theme') === 'light');
+
+  // Theme toggle (dark is the default; light is opt-in via data-theme)
+  var themeBtn = document.getElementById('theme-toggle');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', function () {
+      var light = html.getAttribute('data-theme') !== 'light';
+      setLightTheme(light);
+      try { localStorage.setItem('nvprobe-theme', light ? 'light' : 'dark'); } catch (e) {}
+    });
+  }
+
+  // Collapsible sidebar (state remembered in localStorage)
+  var sideBtn = document.getElementById('sidebar-toggle');
+  if (sideBtn) {
+    function setCollapsed(c) {
+      document.body.classList.toggle('sidebar-collapsed', c);
+      sideBtn.setAttribute('aria-expanded', c ? 'false' : 'true');
+    }
+    try {
+      if (localStorage.getItem('nvprobe-sidebar-collapsed') === '1') setCollapsed(true);
+    } catch (e) {}
+    sideBtn.addEventListener('click', function () {
+      var c = !document.body.classList.contains('sidebar-collapsed');
+      setCollapsed(c);
+      try { localStorage.setItem('nvprobe-sidebar-collapsed', c ? '1' : '0'); } catch (e) {}
+    });
+  }
+
+  // Sidebar scroll spy
+  var links = document.querySelectorAll('.sidebar-link[href^="#"]');
+  var sections = document.querySelectorAll('.main-content h2[id]');
+  if (links.length && sections.length && 'IntersectionObserver' in window) {
+    var byId = {};
+    links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+    function activate(id) {
+      links.forEach(function (a) {
+        a.classList.toggle('active', a.getAttribute('href') === '#' + id);
+      });
+    }
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting && byId[entry.target.id]) activate(entry.target.id);
+      });
+    }, { rootMargin: '-15% 0px -70% 0px' });
+    sections.forEach(function (s) { observer.observe(s); });
+    links.forEach(function (a) {
+      a.addEventListener('click', function () { activate(a.getAttribute('href').slice(1)); });
+    });
+  }
+
+  // Print / Save as PDF: open collapsed charts first, restore afterwards
+  var opened = [];
+  var printing = false;
+  function preparePrint() {
+    if (printing) return;
+    printing = true;
+    opened = [];
+    document.querySelectorAll('details.chart:not([open])').forEach(function (d) {
+      d.setAttribute('open', '');
+      opened.push(d);
+    });
+  }
+  function finishPrint() {
+    if (!printing) return;
+    printing = false;
+    opened.forEach(function (d) { d.removeAttribute('open'); });
+    opened = [];
+  }
+  var printBtn = document.getElementById('print-btn');
+  if (printBtn) {
+    printBtn.addEventListener('click', function () {
+      preparePrint();
+      window.print();
+    });
+  }
+  window.addEventListener('beforeprint', preparePrint);
+  window.addEventListener('afterprint', finishPrint);
+
+  // Results filter
+  var filter = document.getElementById('results-filter');
+  if (filter) {
+    filter.addEventListener('input', function () {
+      var q = filter.value.toLowerCase().trim();
+      document.querySelectorAll('#results-tables table.sortable').forEach(function (table) {
+        var rows = table.querySelectorAll('tr');
+        var visible = 0;
+        for (var i = 1; i < rows.length; i++) {
+          var hit = !q || rows[i].textContent.toLowerCase().indexOf(q) !== -1;
+          rows[i].style.display = hit ? '' : 'none';
+          if (hit) visible++;
+        }
+        var show = visible > 0 || !q;
+        table.style.display = show ? '' : 'none';
+        var h3 = table.previousElementSibling;
+        if (h3 && h3.tagName === 'H3') h3.style.display = show ? '' : 'none';
+      });
+    });
+  }
+})();
+</script>"""
 
 
 def _parse_metrics(metrics_raw: str | dict) -> dict[str, Any]:
@@ -113,10 +451,10 @@ def _chart_default_opts(title_label: str = "") -> dict:
         "plugins": {
             "legend": {
                 "labels": {
-                    "color": MUTED,
+                    "color": CHART_LABEL,
                     "font": {
                         "family": "IBM Plex Mono, JetBrains Mono, Fira Code, monospace",
-                        "size": 11,
+                        "size": 12,
                     },
                     "boxWidth": 14,
                     "padding": 14,
@@ -127,11 +465,11 @@ def _chart_default_opts(title_label: str = "") -> dict:
                 "backgroundColor": SURFACE,
                 "titleFont": {
                     "family": "IBM Plex Mono, JetBrains Mono, Fira Code, monospace",
-                    "size": 12,
+                    "size": 13,
                 },
                 "bodyFont": {
                     "family": "IBM Plex Mono, JetBrains Mono, Fira Code, monospace",
-                    "size": 11,
+                    "size": 12,
                 },
                 "borderColor": BORDER,
                 "borderWidth": 1,
@@ -145,20 +483,20 @@ def _chart_default_opts(title_label: str = "") -> dict:
             "x": {
                 "grid": {"color": "rgba(255,255,255,0.04)"},
                 "ticks": {
-                    "color": MUTED,
+                    "color": CHART_LABEL,
                     "font": {
                         "family": "IBM Plex Mono, JetBrains Mono, Fira Code, monospace",
-                        "size": 10,
+                        "size": 11,
                     },
                 },
             },
             "y": {
                 "grid": {"color": "rgba(255,255,255,0.04)"},
                 "ticks": {
-                    "color": MUTED,
+                    "color": CHART_LABEL,
                     "font": {
                         "family": "IBM Plex Mono, JetBrains Mono, Fira Code, monospace",
-                        "size": 10,
+                        "size": 11,
                     },
                 },
             },
@@ -248,12 +586,12 @@ def _chart_bandwidth(results: list[dict[str, Any]]) -> str:
       }},
       options: Object.assign({{}}, {json.dumps(_chart_default_opts())}, {{
         plugins: {{
-          legend: {{ labels: {{ color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}, boxWidth: 14, padding: 14 }} }},
+          legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}, boxWidth: 14, padding: 14 }} }},
           tooltip: {{
             enabled: true,
             backgroundColor: '{SURFACE}',
-            titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-            bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}},
+            titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+            bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
             borderColor: '{BORDER}',
             borderWidth: 1,
             padding: 10,
@@ -266,8 +604,8 @@ def _chart_bandwidth(results: list[dict[str, Any]]) -> str:
           }}
         }},
         scales: {{
-          x: {{ stacked: false, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
-          y: {{ beginAtZero: true, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
+          x: {{ stacked: false, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
+          y: {{ beginAtZero: true, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
         }},
       }})
     }});
@@ -311,14 +649,18 @@ def _chart_stream(results: list[dict[str, Any]]) -> str:
     for r in results:
         metrics = _parse_metrics(r.get("metrics", "{}"))
         key = f"GPU {r['gpu_index']} ({r['gpu_model']})"
-        if "copy" in metrics:
+        if any(isinstance(d, dict) and "copy" in d for d in metrics.values()):
             grouped[key] = metrics
 
     if not grouped:
         return ""
 
     gpu_names = list(grouped.keys())
-    sizes = list(next(iter(grouped.values())).get("copy", {}).keys())
+    first = next(iter(grouped.values()))
+    sizes = sorted(
+        [s for s, d in first.items() if isinstance(d, dict) and "copy" in d],
+        key=lambda s: int(s),
+    )
     n_sizes = len(sizes)
     if n_sizes == 0:
         return ""
@@ -334,8 +676,8 @@ def _chart_stream(results: list[dict[str, Any]]) -> str:
     trace_info: list[list[int | str]] = []
     for i, (gpu, data) in enumerate(grouped.items()):
         for op, label in op_types:
-            vals = [_extract_val(v, "mean") for v in data.get(op, {}).values()]
-            if not vals:
+            vals = [_extract_val(data.get(s, {}).get(op, {}), "mean") for s in sizes]
+            if not any(vals):
                 continue
             color = SERIES_COLORS[i % len(SERIES_COLORS)]
             datasets.append(
@@ -380,12 +722,12 @@ def _chart_stream(results: list[dict[str, Any]]) -> str:
       }},
       options: Object.assign({{}}, {json.dumps(_chart_default_opts())}, {{
         plugins: {{
-          legend: {{ labels: {{ color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}, boxWidth: 14, padding: 14 }} }},
+          legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}, boxWidth: 14, padding: 14 }} }},
           tooltip: {{
             enabled: true,
             backgroundColor: '{SURFACE}',
-            titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-            bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}},
+            titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+            bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
             borderColor: '{BORDER}',
             borderWidth: 1,
             padding: 10,
@@ -398,8 +740,8 @@ def _chart_stream(results: list[dict[str, Any]]) -> str:
           }}
         }},
         scales: {{
-          x: {{ stacked: false, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
-          y: {{ beginAtZero: true, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
+          x: {{ stacked: false, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
+          y: {{ beginAtZero: true, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
         }},
       }})
     }});
@@ -461,13 +803,26 @@ def _chart_line_with_filters(
     gpu_indices = sorted(set(gi for gi, _, _ in raw))
     precisions = sorted(set(p for _, p, _ in raw))
 
+    precision_dashes: dict[str, list[int]] = {
+        "fp32": [],
+        "fp16": [8, 4],
+        "bf16": [8, 4],
+        "int8": [2, 4],
+        "fp8": [2, 4],
+    }
+
     datasets = []
     trace_meta: list[list[int | str]] = []
     for i, (gpu_idx, prec, data) in enumerate(raw):
         sizes = sorted(int(k) for k in data.keys())
         vals = [data[str(s)].get(value_key, 0) for s in sizes]
         smooth = _moving_average(vals, max(3, len(vals) // 8))
-        color = SERIES_COLORS[i % len(SERIES_COLORS)]
+        # Colour identifies the GPU; line style (solid/dashed) the precision.
+        gpu_pos = gpu_indices.index(gpu_idx)
+        color = SERIES_COLORS[gpu_pos % len(SERIES_COLORS)]
+        dash = precision_dashes.get(prec.lower())
+        if dash is None:
+            dash = [6, 4] if precisions.index(prec) % 2 else []
         datasets.append(
             {
                 "label": f"GPU {gpu_idx} ({prec})",
@@ -481,6 +836,8 @@ def _chart_line_with_filters(
                 "pointBorderColor": color,
                 "pointHoverRadius": 5,
                 "borderWidth": 2,
+                "borderDash": dash,
+                "borderDashOffset": 0,
                 "gpu_idx": gpu_idx,
                 "precision": prec,
             }
@@ -516,12 +873,12 @@ def _chart_line_with_filters(
       data: {{ labels: {sizes_json}, datasets: ds }},
       options: Object.assign({{}}, {json.dumps(_chart_default_opts())}, {{
         plugins: {{
-          legend: {{ labels: {{ color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}, boxWidth: 14, padding: 14 }} }},
+          legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}, boxWidth: 14, padding: 14 }} }},
           tooltip: {{
             enabled: true,
             backgroundColor: '{SURFACE}',
-            titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-            bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}},
+            titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+            bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
             borderColor: '{BORDER}',
             borderWidth: 1,
             padding: 10,
@@ -534,8 +891,8 @@ def _chart_line_with_filters(
           }}
         }},
         scales: {{
-          x: {{ title: {{ display: true, text: {xlabel_js}, color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}} }}, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
-          y: {{ title: {{ display: true, text: {ylabel_js}, color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}} }}, beginAtZero: true, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
+          x: {{ title: {{ display: true, text: {xlabel_js}, color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}} }}, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
+          y: {{ title: {{ display: true, text: {ylabel_js}, color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}} }}, beginAtZero: true, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
         }},
       }})
     }});
@@ -658,8 +1015,8 @@ def _chart_hpl(results: list[dict[str, Any]]) -> str:
                 **_chart_default_opts()["plugins"],
                 "legend": {
                     "labels": {
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
                     }
                 },
             },
@@ -667,8 +1024,8 @@ def _chart_hpl(results: list[dict[str, Any]]) -> str:
                 "x": {
                     "grid": {"color": "rgba(255,255,255,0.04)"},
                     "ticks": {
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 10},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
                     },
                 },
                 "y": {
@@ -676,13 +1033,13 @@ def _chart_hpl(results: list[dict[str, Any]]) -> str:
                     "title": {
                         "display": True,
                         "text": "GFLOPS",
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
                     },
                     "grid": {"color": "rgba(255,255,255,0.04)"},
                     "ticks": {
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 10},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
                     },
                 },
             },
@@ -742,8 +1099,8 @@ def _chart_hpcg(results: list[dict[str, Any]]) -> str:
                 "x": {
                     "grid": {"color": "rgba(255,255,255,0.04)"},
                     "ticks": {
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 10},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
                     },
                 },
                 "y": {
@@ -751,13 +1108,13 @@ def _chart_hpcg(results: list[dict[str, Any]]) -> str:
                     "title": {
                         "display": True,
                         "text": "GFLOPS",
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
                     },
                     "grid": {"color": "rgba(255,255,255,0.04)"},
                     "ticks": {
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 10},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
                     },
                 },
             },
@@ -833,14 +1190,14 @@ def _chart_mlperf(results: list[dict[str, Any]]) -> str:
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: true,
-      aspectRatio: 1.2,
+      aspectRatio: 1.8,
       plugins: {{
         legend: {{ display: false }},
         tooltip: {{
           enabled: true,
           backgroundColor: '{SURFACE}',
-          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}},
+          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
           borderColor: '{BORDER}',
           borderWidth: 1,
           padding: 10,
@@ -855,8 +1212,8 @@ def _chart_mlperf(results: list[dict[str, Any]]) -> str:
         }},
       }},
       scales: {{
-        x: {{ beginAtZero: true, title: {{display: true, text: 'Throughput (queries / second)', color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}}, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
-        y: {{ grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{TEXT}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
+        x: {{ beginAtZero: true, title: {{display: true, text: 'Throughput (queries / second)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}}, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
+        y: {{ grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{TEXT}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
       }},
     }})
   }});
@@ -873,89 +1230,107 @@ def _chart_mlperf(results: list[dict[str, Any]]) -> str:
 
 
 def _chart_memtest(results: list[dict[str, Any]]) -> str:
-    """Memtest bar chart: errors per pattern and bandwidth per pattern."""
-    data: list[dict[str, Any]] = []
-    seen = set()
+    """Memtest bar chart: errors per pattern, with a GPU selector."""
+    gpus: dict[int, str] = {}
+    per_gpu: dict[str, dict[str, Any]] = {}
     for r in results:
         if not r.get("success"):
             continue
         if r["benchmark"] != "memtest":
             continue
-        metrics = _parse_metrics(r.get("metrics", "{}"))
-        gpu_label = f"GPU {r['gpu_index']} ({r['gpu_model']})"
-        if gpu_label in seen:
+        gi = r["gpu_index"]
+        if gi in gpus:
             continue
-        seen.add(gpu_label)
-
+        metrics = _parse_metrics(r.get("metrics", "{}"))
         patterns = {
             k: v for k, v in metrics.items() if isinstance(v, dict) and "errors" in v
         }
-        for pattern_name, pat_data in sorted(patterns.items()):
-            data.append(
-                {
-                    "label": f"{gpu_label} {pattern_name}",
-                    "errors": pat_data.get("errors", 0),
-                    "bandwidth_gbs": pat_data.get("bandwidth_gbs", 0),
-                    "passed": pat_data.get("passed", True),
-                }
-            )
+        if not patterns:
+            continue
+        names = sorted(patterns)
+        gpus[gi] = r["gpu_model"]
+        per_gpu[str(gi)] = {
+            "labels": names,
+            "errors": [patterns[p].get("errors", 0) for p in names],
+        }
 
-    if not data:
+    if not per_gpu:
         return ""
 
-    labels_json = json.dumps([d["label"] for d in data])
-    errors_json = json.dumps([d["errors"] for d in data])
-    bw_json = json.dumps([d["bandwidth_gbs"] for d in data])
+    gpu_ids = sorted(gpus)
+    default_gpu = gpu_ids[0]
+    gpu_opts = "".join(
+        f'<option value="{gi}" {"selected" if gi == default_gpu else ""}>'
+        f"GPU {gi} ({gpus[gi]})</option>"
+        for gi in gpu_ids
+    )
+    per_gpu_json = json.dumps(per_gpu)
 
     return f"""<details class="chart" open>
 <summary>Memtest — VRAM Integrity</summary>
+<div class="chart-toolbar">
+  <label>GPU: <select id="memtest-gpu" onchange="memtestRender(parseInt(this.value))">
+    {gpu_opts}
+  </select></label>
+</div>
 <div class="chart-inner">
   <canvas id="ch-memtest"></canvas>
 </div>
 </details>
 <script>
 (function() {{
-  var ctx = document.getElementById('ch-memtest');
-  if (!ctx || !window.Chart) return;
-  new Chart(ctx.getContext('2d'), {{
-    type: 'bar',
-    data: {{
-      labels: {labels_json},
-      datasets: [
-        {{
-          label: 'Errors',
-          data: {errors_json},
-          backgroundColor: '{ACCENT_FAIL}99',
-          borderColor: '{ACCENT_FAIL}',
-          borderWidth: 1,
-          borderRadius: 2,
-        }},
-      ]
-    }},
-    options: {{
-      responsive: true,
-      maintainAspectRatio: true,
-      aspectRatio: 1.8,
-      plugins: {{
-        legend: {{ display: false }},
-        tooltip: {{
-          backgroundColor: '#1A1D21',
-          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}},
-          borderColor: '{BORDER}',
-          borderWidth: 1,
-          padding: 10,
-          cornerRadius: 6,
-          titleColor: '{TEXT}',
-          bodyColor: '{TEXT}',
-        }},
+  var chartInstance = null;
+  var memtestData = {per_gpu_json};
+
+  function memtestRender(gpu) {{
+    var data = memtestData[String(gpu)];
+    if (!data) return;
+    var ctx = document.getElementById('ch-memtest');
+    if (!ctx || !window.Chart) return;
+    if (chartInstance) chartInstance.destroy();
+    chartInstance = new Chart(ctx.getContext('2d'), {{
+      type: 'bar',
+      data: {{
+        labels: data.labels,
+        datasets: [
+          {{
+            label: 'Errors',
+            data: data.errors,
+            backgroundColor: '{ACCENT_FAIL}99',
+            borderColor: '{ACCENT_FAIL}',
+            borderWidth: 1,
+            borderRadius: 2,
+          }},
+        ]
       }},
-      scales: {{
-        x: {{ grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 9}}, maxRotation: 45}} }},
-        y: {{ beginAtZero: true, title: {{display: true, text: 'Errors', color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}}, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
-      }},
-    }}
-  }});
+      options: {{
+        responsive: true,
+        maintainAspectRatio: true,
+        aspectRatio: 1.8,
+        plugins: {{
+          legend: {{ display: false }},
+          tooltip: {{
+            backgroundColor: '#1A1D21',
+            titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+            bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
+            borderColor: '{BORDER}',
+            borderWidth: 1,
+            padding: 10,
+            cornerRadius: 6,
+            titleColor: '{TEXT}',
+            bodyColor: '{TEXT}',
+          }},
+        }},
+        scales: {{
+          x: {{ grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}, maxRotation: 45}} }},
+          y: {{ beginAtZero: true, title: {{display: true, text: 'Errors', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}}, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
+        }},
+      }}
+    }});
+  }}
+
+  window.memtestRender = memtestRender;
+  memtestRender({default_gpu});
 }})();
 </script>"""
 
@@ -1045,11 +1420,11 @@ def _chart_burn(results: list[dict[str, Any]]) -> str:
         intersect: false,
       }},
       plugins: {{
-        legend: {{ labels: {{ color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}, boxWidth: 14, padding: 12 }} }},
+        legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}, boxWidth: 14, padding: 12 }} }},
         tooltip: {{
           backgroundColor: '#1A1D21',
-          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}},
+          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
           borderColor: '{BORDER}',
           borderWidth: 1,
           padding: 10,
@@ -1060,20 +1435,20 @@ def _chart_burn(results: list[dict[str, Any]]) -> str:
       }},
       scales: {{
         x: {{
-          title: {{display: true, text: 'Time (s)', color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          title: {{display: true, text: 'Time (s)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
           grid: {{color: 'rgba(255,255,255,0.04)'}},
-          ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}},
+          ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
         }},
         y: {{
-          title: {{display: true, text: 'Clock (MHz)', color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          title: {{display: true, text: 'Clock (MHz)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
           grid: {{color: 'rgba(255,255,255,0.04)'}},
-          ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}},
+          ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
         }},
         y1: {{
           position: 'right',
-          title: {{display: true, text: 'Temp (°C)', color: '{ACCENT_FAIL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          title: {{display: true, text: 'Temp (°C)', color: '{ACCENT_FAIL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
           grid: {{display: false}},
-          ticks: {{color: '{ACCENT_FAIL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}},
+          ticks: {{color: '{ACCENT_FAIL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
         }},
       }},
     }}
@@ -1153,12 +1528,12 @@ def _chart_utilization(results: list[dict[str, Any]]) -> str:
         intersect: false,
       }},
       plugins: {{
-        legend: {{ labels: {{ color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}, boxWidth: 14, padding: 12 }} }},
+        legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}, boxWidth: 14, padding: 12 }} }},
         tooltip: {{
           enabled: true,
           backgroundColor: '{SURFACE}',
-          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}},
+          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
           borderColor: '{BORDER}',
           borderWidth: 1,
           padding: 10,
@@ -1169,16 +1544,16 @@ def _chart_utilization(results: list[dict[str, Any]]) -> str:
       }},
       scales: {{
         x: {{
-          title: {{display: true, text: 'Time (s)', color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          title: {{display: true, text: 'Time (s)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
           grid: {{color: 'rgba(255,255,255,0.04)'}},
-          ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}},
+          ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
         }},
         y: {{
           min: 0,
           max: 100,
-          title: {{display: true, text: 'Utilization (%)', color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          title: {{display: true, text: 'Utilization (%)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
           grid: {{color: 'rgba(255,255,255,0.04)'}},
-          ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}},
+          ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
         }},
       }},
     }}
@@ -1251,8 +1626,8 @@ def _chart_summary(results: list[dict[str, Any]]) -> str:
                 **_chart_default_opts()["plugins"],
                 "legend": {
                     "labels": {
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
                     }
                 },
             },
@@ -1260,8 +1635,8 @@ def _chart_summary(results: list[dict[str, Any]]) -> str:
                 "x": {
                     "grid": {"color": "rgba(255,255,255,0.04)"},
                     "ticks": {
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 10},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
                     },
                 },
                 "y": {
@@ -1269,13 +1644,13 @@ def _chart_summary(results: list[dict[str, Any]]) -> str:
                     "title": {
                         "display": True,
                         "text": "Run Count",
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
                     },
                     "grid": {"color": "rgba(255,255,255,0.04)"},
                     "ticks": {
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 10},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
                     },
                 },
             },
@@ -1324,20 +1699,20 @@ def _chart_summary(results: list[dict[str, Any]]) -> str:
                     "title": {
                         "display": True,
                         "text": "Avg GFLOPS",
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
                     },
                     "grid": {"color": "rgba(255,255,255,0.04)"},
                     "ticks": {
-                        "color": MUTED,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 10},
+                        "color": CHART_LABEL,
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
                     },
                 },
                 "y": {
                     "grid": {"color": "rgba(255,255,255,0.04)"},
                     "ticks": {
                         "color": TEXT,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 10},
+                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
                     },
                 },
             },
@@ -1556,7 +1931,9 @@ def _render_html(
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{title}</title>
+{_THEME_INIT_SCRIPT}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+{_CHART_WRAPPER_SCRIPT}
 <style>
 :root {{
     --accent: {ACCENT};
@@ -1577,6 +1954,7 @@ def _render_html(
     --sidebar-border: rgba(255,255,255,0.08);
     --sidebar-hover: rgba(255,255,255,0.05);
     --sidebar-active: rgba(57,255,136,0.1);
+    --sidebar-accent: {ACCENT};
 }}
 [data-theme="light"] {{
     --bg: #F8F9FA;
@@ -1584,7 +1962,15 @@ def _render_html(
     --text: #1A1D21;
     --muted: #6B7280;
     --border: rgba(0,0,0,0.08);
+    --accent: #0B7A3E;
+    --accent-warn: #B45309;
+    --accent-fail: #B91C1C;
 }}
+[data-theme="light"] tr:hover td {{ background: rgba(11,122,62,0.05); }}
+[data-theme="light"] .chart summary:hover {{ background: rgba(11,122,62,0.05); }}
+[data-theme="light"] .chart-toolbar {{ background: rgba(0,0,0,0.03); }}
+[data-theme="light"] .badge-ok {{ background: rgba(11,122,62,0.10); }}
+[data-theme="light"] .badge-fail {{ background: rgba(185,28,28,0.10); }}
 * {{ box-sizing: border-box; margin: 0; padding: 0; }}
 [id] {{ scroll-margin-top: 1.5rem; }}
 body {{
@@ -1604,7 +1990,7 @@ body {{
 }}
 .sidebar-header svg,
 .sidebar-header img {{ width: 72px; height: 72px; margin-bottom: 0.5rem; display: block; margin-left: auto; margin-right: auto; }}
-.sidebar-title {{ font-size: 0.95rem; font-weight: 700; color: var(--accent); font-family: var(--font-mono); letter-spacing: 0.02em; }}
+.sidebar-title {{ font-size: 0.95rem; font-weight: 700; color: var(--sidebar-accent); font-family: var(--font-mono); letter-spacing: 0.02em; }}
 .sidebar-subtitle {{ font-size: 0.65rem; color: var(--sidebar-muted); margin-top: 0.15rem; font-family: var(--font-mono); }}
 .sidebar-section {{ padding: 0.8rem 1rem 0.3rem; font-size: 0.65rem; font-weight: 700;
     color: var(--sidebar-muted); text-transform: uppercase; letter-spacing: 0.08em; font-family: var(--font-mono); }}
@@ -1615,15 +2001,34 @@ body {{
     transition: background 0.12s, color 0.12s;
 }}
 .sidebar-link:hover {{ background: var(--sidebar-hover); color: var(--sidebar-text); }}
-.sidebar-link.active {{ background: var(--sidebar-active); color: var(--accent); border-left-color: var(--accent); }}
-.theme-btn {{
-    background: none; border: none; color: var(--sidebar-muted); cursor: pointer;
-    font-size: 1.1rem; padding: 0.6rem 1rem; text-align: left; width: 100%;
-    font-family: var(--font-mono); transition: color .2s;
-    border-top: 1px solid var(--sidebar-border);
+.sidebar-link.active {{ background: var(--sidebar-active); color: var(--sidebar-accent); border-left-color: var(--sidebar-accent); }}
+.sidebar {{ transition: transform 0.2s ease; }}
+.sidebar-toggle {{
+    position: fixed; top: 0.45rem; left: calc(var(--sidebar-width) + 0.7rem); z-index: 300;
+    width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; cursor: pointer; font-size: 0.85rem; line-height: 1;
+    transition: left 0.2s ease, border-color 0.2s;
 }}
-.theme-btn:hover {{ color: var(--sidebar-text); }}
-.main-content {{ margin-left: var(--sidebar-width); min-height: 100vh; padding: 2rem 2.5rem 4rem; }}
+.sidebar-toggle:hover {{ border-color: var(--accent); }}
+.sidebar-actions {{ display: flex; border-top: 1px solid var(--sidebar-border); }}
+.side-btn {{
+    flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+    background: none; border: none; color: var(--sidebar-muted); cursor: pointer;
+    font-size: 0.75rem; padding: 0.6rem 0.5rem; font-family: var(--font-mono);
+    transition: color .15s, background .15s;
+}}
+.side-btn:hover {{ color: var(--sidebar-text); background: var(--sidebar-hover); }}
+.side-btn + .side-btn {{ border-left: 1px solid var(--sidebar-border); }}
+.side-btn svg {{ width: 14px; height: 14px; }}
+.side-btn .icon-moon {{ display: none; }}
+[data-theme="light"] .side-btn .icon-sun {{ display: none; }}
+[data-theme="light"] .side-btn .icon-moon {{ display: inline-flex; }}
+body.sidebar-collapsed .sidebar {{ transform: translateX(-100%); }}
+body.sidebar-collapsed .sidebar-toggle {{ left: 0.7rem; }}
+body.sidebar-collapsed .main-content {{ margin-left: 0; padding-left: 2.75rem; }}
+.main-content {{ margin-left: var(--sidebar-width); min-height: 100vh; padding: 2rem 2.5rem 4rem;
+    transition: margin-left 0.2s ease; }}
 h1 {{ font-size: 1.6rem; margin-bottom: 0.2rem; font-family: var(--font-mono); font-weight: 700; }}
 h2 {{ font-size: 1.2rem; margin: 2rem 0 0.8rem; color: var(--accent); font-family: var(--font-mono);
     border-bottom: 1px solid var(--border); padding-bottom: 0.3rem; }}
@@ -1662,22 +2067,32 @@ tr:hover td {{ background: rgba(57,255,136,0.04); }}
     cursor: pointer;
 }}
 .chart-toolbar select:hover {{ border-color: var(--accent); }}
-.chart-inner {{ padding: 1rem; position: relative; }}
+.chart-inner {{ padding: 1rem; position: relative; max-width: 760px; margin: 0 auto; }}
 .chart-inner canvas {{ max-width: 100%; }}
 .chart img {{ max-width: 100%; display: block; padding: 1rem; box-sizing: border-box; }}
 .metrics-details summary {{ font-size:0.78rem;cursor:pointer;color:var(--accent);font-family:var(--font-mono); }}
 .metrics-details[open] summary {{ margin-bottom:0.3rem; }}
 .metrics-content {{ font-size:0.72rem;word-break:break-all;max-height:200px;overflow-y:auto;font-family:var(--font-mono);color:var(--muted); }}
+.search-input {{
+    width: 100%; max-width: 24rem; padding: 0.45rem 0.7rem; margin: 0 0 0.8rem;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; font: inherit; font-family: var(--font-mono); font-size: 0.8rem;
+}}
+.search-input:focus {{ outline: none; border-color: var(--accent); }}
 .no-data {{ color: var(--muted); font-size: 0.85rem; font-family: var(--font-mono); padding: 1rem; }}
 footer {{ margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--border);
     color: var(--muted); font-size: 0.72rem; font-family: var(--font-mono); text-align: center; }}
+{_SORT_CSS}
+{_PRINT_CSS}
 @media (max-width: 768px) {{
     .sidebar {{ width: 180px; }}
+    .sidebar-toggle {{ left: calc(180px + 0.7rem); }}
     .main-content {{ margin-left: 180px; padding: 1.5rem; }}
     .env-grid {{ grid-template-columns: 1fr 1fr; }}
 }}
 @media (max-width: 520px) {{
     .sidebar {{ width: 100%; position: static; border-right: none; border-bottom: 1px solid var(--border); }}
+    .sidebar-toggle {{ display: none; }}
     .main-content {{ margin-left: 0; padding: 1rem; }}
     .env-grid {{ grid-template-columns: 1fr; }}
     .chart-toolbar {{ flex-direction: column; gap: 0.4rem; }}
@@ -1685,7 +2100,8 @@ footer {{ margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--borde
 </style>
 </head>
 <body>
-<nav class="sidebar">
+<button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="true" aria-label="Toggle sidebar" title="Toggle sidebar">&#9776;</button>
+<nav class="sidebar" id="sidebar">
     <div class="sidebar-header">
         {'<img src="nvprobe.svg" alt="nvProbe" style="width:72px;margin-bottom:0.5rem;">' if has_logo else ""}
         <div class="sidebar-title">nvProbe</div>
@@ -1697,7 +2113,16 @@ footer {{ margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--borde
     <a class="sidebar-link" href="#charts">Charts</a>
     <a class="sidebar-link" href="#results">Results</a>
     <div style="flex:1"></div>
-    <button id="theme-toggle" class="theme-btn" title="Toggle light/dark mode">&#9790;</button>
+    <div class="sidebar-actions">
+      <button id="print-btn" class="side-btn" type="button" title="Print / Save as PDF" aria-label="Print / Save as PDF">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+        <span>PDF</span>
+      </button>
+      <button id="theme-toggle" class="side-btn" type="button" title="Toggle light/dark theme" aria-label="Toggle light/dark theme">
+        <span class="icon-sun" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
+        <span class="icon-moon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></span>
+      </button>
+    </div>
 </nav>
 <div class="main-content">
     <h1>{title}</h1>
@@ -1712,7 +2137,7 @@ footer {{ margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--borde
     </div>
 
     <h2 id="environment">Environment</h2>
-    <table>
+    <table class="sortable">
         <tr><th>GPU#</th><th>Model</th><th>Memory</th><th>SM Clock</th><th>Mem Clock</th><th>Power Limit</th><th>ECC</th><th>PCIe</th><th>NVLink</th></tr>
         {gpu_rows}
     </table>
@@ -1721,27 +2146,15 @@ footer {{ margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--borde
     {chart_html if chart_html else '<p class="no-data">No chart data available. Run benchmarks with CUDA-enabled GPUs to generate charts.</p>'}
 
     <h2 id="results">Detailed Results</h2>
+    <input id="results-filter" class="search-input" type="search" placeholder="Filter results..." aria-label="Filter results">
+    <div id="results-tables">
     {bench_tables}
+    </div>
 
     <footer>Generated by nvprobe</footer>
 </div>
-<script>
-(function() {{
-  var toggle = document.getElementById('theme-toggle');
-  if (!toggle) return;
-  var html = document.documentElement;
-  function setTheme(t) {{
-    html.setAttribute('data-theme', t);
-    localStorage.setItem('nvprobe-theme', t);
-  }}
-  var saved = localStorage.getItem('nvprobe-theme');
-  if (saved) setTheme(saved);
-  toggle.addEventListener('click', function() {{
-    var cur = html.getAttribute('data-theme') || 'dark';
-    setTheme(cur === 'dark' ? 'light' : 'dark');
-  }});
-}})();
-</script>
+{_REPORT_SCRIPT}
+{_SORT_SCRIPT}
 </body>
 </html>"""
 
@@ -1754,7 +2167,7 @@ def _render_benchmark_tables(results: list[dict[str, Any]]) -> str:
 
     html = ""
     for bench_name, bench_results in grouped.items():
-        html += f"<h3>{bench_name}</h3>\n<table>\n"
+        html += f'<h3>{bench_name}</h3>\n<table class="sortable">\n'
         html += "<tr><th>GPU</th><th>Model</th><th>Precision</th><th>Batch</th><th>Status</th><th>Time (s)</th><th>Metrics</th></tr>\n"
         for r in bench_results:
             status_badge = (
@@ -1894,12 +2307,12 @@ def _render_comparison_html(
       maintainAspectRatio: true,
       aspectRatio: 1.8,
       plugins: {{
-        legend: {{ labels: {{ color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}, boxWidth: 14, padding: 14 }} }},
+        legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}, boxWidth: 14, padding: 14 }} }},
         tooltip: {{
           enabled: true,
           backgroundColor: '{SURFACE}',
-          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}},
+          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
           borderColor: '{BORDER}',
           borderWidth: 1,
           padding: 10,
@@ -1909,8 +2322,8 @@ def _render_comparison_html(
         }},
       }},
       scales: {{
-        x: {{ grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 9}}, maxRotation: 45}} }},
-        y: {{ beginAtZero: true, title: {{display: true, text: 'GFLOPS', color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}}, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}} }},
+        x: {{ grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}, maxRotation: 45}} }},
+        y: {{ beginAtZero: true, title: {{display: true, text: 'GFLOPS', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}}, grid: {{color: 'rgba(255,255,255,0.04)'}}, ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}} }},
       }},
     }}
   }});
@@ -1923,7 +2336,9 @@ def _render_comparison_html(
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>nvProbe Comparison</title>
+{_THEME_INIT_SCRIPT}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+{_CHART_WRAPPER_SCRIPT}
 <style>
 :root {{
     --accent: {ACCENT};
@@ -1944,7 +2359,13 @@ def _render_comparison_html(
     --text: #1A1D21;
     --muted: #6B7280;
     --border: rgba(0,0,0,0.08);
+    --accent: #0B7A3E;
+    --accent-warn: #B45309;
+    --accent-fail: #B91C1C;
 }}
+[data-theme="light"] tr:hover td {{ background: rgba(11,122,62,0.05); }}
+[data-theme="light"] .badge-ok {{ background: rgba(11,122,62,0.10); }}
+[data-theme="light"] .badge-fail {{ background: rgba(185,28,28,0.10); }}
 * {{ box-sizing: border-box; margin: 0; padding: 0; }}
 body {{
     font-family: var(--font-sans);
@@ -1969,7 +2390,7 @@ tr:hover td {{ background: rgba(57,255,136,0.04); }}
     font-family: var(--font-mono); color: var(--text); user-select: none; }}
 .chart summary:hover {{ background: rgba(57,255,136,0.04); }}
 .chart[open] summary {{ border-bottom: 1px solid var(--border); }}
-.chart-inner {{ padding: 1rem; }}
+.chart-inner {{ padding: 1rem; max-width: 760px; margin: 0 auto; }}
 .badge {{ display: inline-block; padding: 0.15rem 0.5rem; border-radius: 12px; font-size: 0.72rem; font-weight: 600; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }}
 .badge-ok {{ background: rgba(57,255,136,0.12); color: var(--accent); }}
 .badge-fail {{ background: rgba(255,92,92,0.12); color: var(--accent-fail); }}
@@ -1979,6 +2400,9 @@ tr:hover td {{ background: rgba(57,255,136,0.04); }}
     font-family: var(--font-mono); font-size: 0.82rem; transition: border-color .2s;
 }}
 .theme-btn-compare:hover {{ border-color: var(--accent); }}
+.compare-actions {{ display: flex; justify-content: center; gap: 0.8rem; margin-top: 2rem; flex-wrap: wrap; }}
+{_SORT_CSS}
+{_PRINT_CSS}
 @media (max-width: 640px) {{
     body {{ padding: 1rem; }}
     .run-info {{ flex-direction: column; }}
@@ -2009,25 +2433,11 @@ tr:hover td {{ background: rgba(57,255,136,0.04); }}
 <h2>Results B — {run_b["name"]}</h2>
 {_render_benchmark_tables(results_b)}
 
-<div style="text-align:center;margin-top:2rem">
-  <button id="theme-toggle" class="theme-btn-compare">Toggle dark/light mode</button>
+<div class="compare-actions">
+  <button id="print-btn" class="theme-btn-compare" type="button">Print / Save as PDF</button>
+  <button id="theme-toggle" class="theme-btn-compare" type="button">Toggle dark/light mode</button>
 </div>
-<script>
-(function() {{
-  var toggle = document.getElementById('theme-toggle');
-  if (!toggle) return;
-  var html = document.documentElement;
-  function setTheme(t) {{
-    html.setAttribute('data-theme', t);
-    localStorage.setItem('nvprobe-theme', t);
-  }}
-  var saved = localStorage.getItem('nvprobe-theme');
-  if (saved) setTheme(saved);
-  toggle.addEventListener('click', function() {{
-    var cur = html.getAttribute('data-theme') || 'dark';
-    setTheme(cur === 'dark' ? 'light' : 'dark');
-  }});
-}})();
-</script>
+{_REPORT_SCRIPT}
+{_SORT_SCRIPT}
 </body>
 </html>"""
