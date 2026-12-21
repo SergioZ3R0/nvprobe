@@ -4,12 +4,12 @@ import json
 import threading
 from unittest.mock import MagicMock, patch
 
-from nvprobe.benchmarks._cuda.burn import (
+from nvprobe.benchmarks.burn import (
     _SMI_QUERY,
+    BurnBenchmark,
     _sample_clocks,
     _summarize_samples,
 )
-from nvprobe.benchmarks.burn import BurnBenchmark
 from nvprobe.reporter import _chart_utilization
 
 
@@ -25,8 +25,8 @@ def test_sample_clocks_parses_utilization() -> None:
     stop_event = threading.Event()
 
     with (
-        patch("nvprobe.benchmarks._cuda.burn.subprocess.run") as mock_run,
-        patch("nvprobe.benchmarks._cuda.burn.time.sleep") as mock_sleep,
+        patch("nvprobe.benchmarks.burn.subprocess.run") as mock_run,
+        patch("nvprobe.benchmarks.burn.time.sleep") as mock_sleep,
     ):
         mock_run.return_value = MagicMock(
             stdout="2520, 10501, 62, 215, 98, 45\n"
