@@ -2,8 +2,9 @@
 """Sustained GPU compute burn — detects thermal/power throttling over time.
 
 Runs a dense matmul (cuBLAS SGEMM) in a tight loop for the configured duration
-while a background thread samples GPU clocks, temperature, and power draw via
-nvidia-smi. Produces time-series metrics for throttling analysis.
+while a background thread samples GPU clocks, temperature, power draw, and
+utilization via nvidia-smi. Produces time-series metrics for throttling and
+utilization analysis.
 
 Usage:
     python -m nvprobe.benchmarks._cuda.burn --gpu 0 --duration 30 --size 8192
@@ -27,6 +28,11 @@ except ImportError as exc:
     sys.exit(1)
 
 
+_SMI_QUERY = (
+    "clocks.sm,clocks.mem,temperature.gpu,power.draw,utilization.gpu,utilization.memory"
+)
+
+
 def _sample_clocks(
     gpu_index: int,
     samples: list[dict[str, Any]],
@@ -34,10 +40,10 @@ def _sample_clocks(
     stop_event: threading.Event,
     interval: float = 1.0,
 ) -> None:
-    """Background thread: sample GPU clocks/temp/power via nvidia-smi."""
+    """Background thread: sample GPU clocks/temp/power/utilization via nvidia-smi."""
     cmd = [
         "nvidia-smi",
-        "--query-gpu=clocks.sm,clocks.mem,temperature.gpu,power.draw",
+        f"--query-gpu={_SMI_QUERY}",
         "--format=csv,noheader,nounits",
         "-i",
         str(gpu_index),
@@ -46,7 +52,7 @@ def _sample_clocks(
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
             parts = [p.strip() for p in proc.stdout.strip().split(",")]
-            if len(parts) >= 4:
+            if len(parts) >= 6:
                 samples.append(
                     {
                         "t": round(time.perf_counter() - start_time, 1),
@@ -54,6 +60,8 @@ def _sample_clocks(
                         "mem": _parse_or_none(parts[1]),
                         "temp": _parse_or_none(parts[2]),
                         "power": _parse_or_none(parts[3]),
+                        "gpu_util": _parse_or_none(parts[4]),
+                        "mem_util": _parse_or_none(parts[5]),
                     }
                 )
         except Exception:
@@ -69,6 +77,51 @@ def _parse_or_none(value: str) -> int | None:
         return int(float(v))
     except (ValueError, TypeError):
         return None
+
+
+def _summarize_samples(
+    samples: list[dict[str, Any]],
+    elapsed: float,
+    iterations: int,
+    size: int,
+) -> dict[str, Any]:
+    """Compute aggregate statistics from burn time-series samples."""
+    sm_clocks = [s["sm"] for s in samples if s.get("sm") is not None]
+    mem_clocks = [s["mem"] for s in samples if s.get("mem") is not None]
+    temps = [s["temp"] for s in samples if s.get("temp") is not None]
+    powers = [s["power"] for s in samples if s.get("power") is not None]
+    gpu_utils = [s["gpu_util"] for s in samples if s.get("gpu_util") is not None]
+    mem_utils = [s["mem_util"] for s in samples if s.get("mem_util") is not None]
+
+    sm_initial = sm_clocks[0] if sm_clocks else None
+    sm_min = min(sm_clocks) if sm_clocks else None
+    throttling = False
+    if sm_initial and sm_min and sm_initial > 0:
+        throttling = (sm_initial - sm_min) / sm_initial > 0.15
+
+    return {
+        "duration_sec": round(elapsed, 1),
+        "iterations": iterations,
+        "size": size,
+        "sm_initial_mhz": sm_initial,
+        "sm_min_mhz": sm_min,
+        "sm_avg_mhz": round(sum(sm_clocks) / len(sm_clocks)) if sm_clocks else None,
+        "mem_initial_mhz": mem_clocks[0] if mem_clocks else None,
+        "mem_avg_mhz": round(sum(mem_clocks) / len(mem_clocks)) if mem_clocks else None,
+        "temp_max_c": max(temps) if temps else None,
+        "temp_avg_c": round(sum(temps) / len(temps)) if temps else None,
+        "power_avg_w": round(sum(powers) / len(powers)) if powers else None,
+        "gpu_util_avg_pct": round(sum(gpu_utils) / len(gpu_utils), 1)
+        if gpu_utils
+        else None,
+        "gpu_util_max_pct": max(gpu_utils) if gpu_utils else None,
+        "mem_util_avg_pct": round(sum(mem_utils) / len(mem_utils), 1)
+        if mem_utils
+        else None,
+        "mem_util_max_pct": max(mem_utils) if mem_utils else None,
+        "throttling_detected": throttling,
+        "time_series": samples,
+    }
 
 
 def run_burn(gpu_index: int, size: int, duration_sec: int) -> dict[str, Any]:
@@ -103,33 +156,7 @@ def run_burn(gpu_index: int, size: int, duration_sec: int) -> dict[str, Any]:
 
         elapsed = time.perf_counter() - t_start
 
-    # Compute statistics from samples
-    sm_clocks = [s["sm"] for s in samples if s["sm"] is not None]
-    mem_clocks = [s["mem"] for s in samples if s["mem"] is not None]
-    temps = [s["temp"] for s in samples if s["temp"] is not None]
-    powers = [s["power"] for s in samples if s["power"] is not None]
-
-    sm_initial = sm_clocks[0] if sm_clocks else None
-    sm_min = min(sm_clocks) if sm_clocks else None
-    throttling = False
-    if sm_initial and sm_min and sm_initial > 0:
-        throttling = (sm_initial - sm_min) / sm_initial > 0.15
-
-    return {
-        "duration_sec": round(elapsed, 1),
-        "iterations": iterations,
-        "size": size,
-        "sm_initial_mhz": sm_initial,
-        "sm_min_mhz": sm_min,
-        "sm_avg_mhz": round(sum(sm_clocks) / len(sm_clocks)) if sm_clocks else None,
-        "mem_initial_mhz": mem_clocks[0] if mem_clocks else None,
-        "mem_avg_mhz": round(sum(mem_clocks) / len(mem_clocks)) if mem_clocks else None,
-        "temp_max_c": max(temps) if temps else None,
-        "temp_avg_c": round(sum(temps) / len(temps)) if temps else None,
-        "power_avg_w": round(sum(powers) / len(powers)) if powers else None,
-        "throttling_detected": throttling,
-        "time_series": samples,
-    }
+    return _summarize_samples(samples, elapsed, iterations, size)
 
 
 def main() -> None:

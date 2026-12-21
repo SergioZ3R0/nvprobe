@@ -35,14 +35,14 @@ pip install nvprobe && nvprobe setup && nvprobe run --local
 | **HPL** (FP64 Linpack) | **HPCG** | **MLPerf Inference** |
 | Datacenter GPUs: A100, H100, B200, L40S… | Conjugate Gradients | ONNX Runtime via cmx4mlperf |
 | **Memtest** | **Burn** | **AI Accelerator Score** |
-| VRAM integrity: solid, checkerboard, random, walking-1 patterns | Sustained clock stability, thermal/power throttling detection | Normalized performance scoring vs H100 baseline |
+| VRAM integrity: solid, checkerboard, random, walking-1 patterns | Sustained clock stability, thermal/power throttling detection, GPU/memory utilization | Normalized performance scoring vs H100 baseline |
 
 - **Bundled CUDA runtime** &mdash; CuPy `[ctk]` via pip, no system toolkit required
 - **Auto-downloaded HPC tools** &mdash; NVIDIA HPC Benchmarks cached in `~/.nvprobe/tools/`
 - **Interactive HTML reports** &mdash; Chart.js charts with GPU / transfer / precision dropdowns and oscilloscope-style glow
 - **GPU diagnostics** &mdash; max clocks, power limits, ECC state, PCIe link speed, NVLink active links captured per run
 - **Memory integrity** &mdash; memtest with solid, checkerboard, random, and walking-1 patterns to detect VRAM faults
-- **Thermal soak** &mdash; sustained burn test with time-series clock/temp/power tracking and throttling detection
+- **Thermal soak** &mdash; sustained burn test with time-series clock/temp/power tracking, throttling detection, and GPU/memory utilization monitoring
 - **A/B comparison** &mdash; compare two result sets side-by-side
 - **Slurm integration** &mdash; generate, submit, monitor, collect from HPC clusters
 - **SQLite storage** &mdash; all results persisted; CSV / JSON export
@@ -82,6 +82,7 @@ Chart.js canvas-based charts with interactive controls:
 - **STREAM** &mdash; filter by GPU and operation (COPY / SCALE / ADD / TRIAD)
 - **MatMul / Attention** &mdash; filter by GPU and precision (fp32 / fp16)
 - **Burn** &mdash; time-series line chart of SM/MEM clocks and temperature over sustained load
+- **GPU Utilization** &mdash; time-series line chart of GPU and memory utilization percentages over sustained load
 - **Memtest** &mdash; bar chart of detected VRAM errors per test pattern
 - **Range slider** &mdash; zoom into any x-axis region
 - **Moving average** &mdash; smoother trend lines for dense data

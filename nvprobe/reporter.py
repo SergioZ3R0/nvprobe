@@ -1082,6 +1082,111 @@ def _chart_burn(results: list[dict[str, Any]]) -> str:
 </script>"""
 
 
+def _chart_utilization(results: list[dict[str, Any]]) -> str:
+    """Burn test GPU/memory utilization time-series chart (percent)."""
+    all_times: list[float] = []
+    all_gpu: list[int | None] = []
+    all_mem: list[int | None] = []
+    gpu_index = 0
+
+    for r in results:
+        if not r.get("success"):
+            continue
+        if r["benchmark"] != "burn":
+            continue
+        metrics = _parse_metrics(r.get("metrics", "{}"))
+        ts = metrics.get("time_series", [])
+        if not ts:
+            continue
+        all_times = [p["t"] for p in ts]
+        all_gpu = [p.get("gpu_util") for p in ts]
+        all_mem = [p.get("mem_util") for p in ts]
+        gpu_index = r.get("gpu_index", 0)
+        break
+
+    if not all_times:
+        return ""
+
+    return f"""<details class="chart" open>
+<summary>Burn — GPU Utilization</summary>
+<div class="chart-inner">
+  <canvas id="ch-util"></canvas>
+</div>
+</details>
+<script>
+(function() {{
+  var ctx = document.getElementById('ch-util');
+  if (!ctx || !window.Chart) return;
+  new Chart(ctx.getContext('2d'), {{
+    type: 'line',
+    data: {{
+      labels: {json.dumps(all_times)},
+      datasets: [
+        {{
+          label: 'GPU {gpu_index} Utilization (%)',
+          data: {json.dumps(all_gpu)},
+          borderColor: '{ACCENT}',
+          backgroundColor: 'transparent',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.1,
+          yAxisID: 'y',
+        }},
+        {{
+          label: 'GPU {gpu_index} Memory Utilization (%)',
+          data: {json.dumps(all_mem)},
+          borderColor: '{ACCENT_WARN}',
+          backgroundColor: 'transparent',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.1,
+          yAxisID: 'y',
+        }},
+      ]
+    }},
+    options: {{
+      responsive: true,
+      maintainAspectRatio: true,
+      aspectRatio: 1.8,
+      interaction: {{
+        mode: 'index',
+        intersect: false,
+      }},
+      plugins: {{
+        legend: {{ labels: {{ color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}, boxWidth: 14, padding: 12 }} }},
+        tooltip: {{
+          enabled: true,
+          backgroundColor: '{SURFACE}',
+          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
+          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}},
+          borderColor: '{BORDER}',
+          borderWidth: 1,
+          padding: 10,
+          cornerRadius: 6,
+          titleColor: '{TEXT}',
+          bodyColor: '{TEXT}',
+        }},
+      }},
+      scales: {{
+        x: {{
+          title: {{display: true, text: 'Time (s)', color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          grid: {{color: 'rgba(255,255,255,0.04)'}},
+          ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}},
+        }},
+        y: {{
+          min: 0,
+          max: 100,
+          title: {{display: true, text: 'Utilization (%)', color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          grid: {{color: 'rgba(255,255,255,0.04)'}},
+          ticks: {{color: '{MUTED}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 10}}}},
+        }},
+      }},
+    }}
+  }});
+}})();
+</script>"""
+
+
 def _chart_summary(results: list[dict[str, Any]]) -> str:
     """Summary dashboard: pass/fail per benchmark + avg performance."""
     bench_stats: dict[str, dict[str, Any]] = {}
@@ -1288,6 +1393,7 @@ def generate_report(
         ("bandwidth", _chart_bandwidth),
         ("stream", _chart_stream),
         ("burn", _chart_burn),
+        ("utilization", _chart_utilization),
         ("memtest", _chart_memtest),
         ("matmul", _chart_matmul),
         ("tiled_matmul", _chart_tiled_matmul),
@@ -1428,6 +1534,7 @@ def _render_html(
         ("bandwidth", "Memory Bandwidth"),
         ("stream", "STREAM — Sustainable Memory Bandwidth"),
         ("burn", "Burn — Clock Stability"),
+        ("utilization", "Burn — GPU Utilization"),
         ("memtest", "Memtest — VRAM Integrity"),
         ("matmul", "Matrix Multiplication"),
         ("tiled_matmul", "Tiled MatMul (Shared Memory)"),

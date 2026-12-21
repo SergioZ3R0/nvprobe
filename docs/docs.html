@@ -285,8 +285,9 @@ Reports total errors per pattern.</p>
 <span class="kw">    duration_sec:</span> 60
 <span class="kw">    matrix_size:</span> 16384
 </code></pre>
-<p>Samples SM/MEM clocks, temperature, and power every second.
-Throttling is flagged if the SM clock drops &gt;15 % from its initial value.</p>
+<p>Samples SM/MEM clocks, temperature, power, and GPU/memory utilization every second.
+Throttling is flagged if the SM clock drops &gt;15 % from its initial value.
+Reports average and peak GPU and memory utilization percentages alongside the time series.</p>
 
 <h3 id="config-custom">custom</h3>
 <table>
