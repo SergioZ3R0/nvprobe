@@ -59,6 +59,16 @@ def test_theme_init_runs_in_head() -> None:
     assert "data-theme" in head
 
 
+def test_report_embeds_logo_and_favicon() -> None:
+    """Report must self-contain the sidebar logo and the browser tab icon."""
+    html = _render_main()
+    assert (
+        '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,' in html
+    )
+    assert '<img src="data:image/svg+xml;base64,' in html
+    assert 'src="nvprobe.svg"' not in html
+
+
 def test_sidebar_toggle_present() -> None:
     """Report must include the collapsible sidebar toggle."""
     html = _render_main()
@@ -105,6 +115,9 @@ def test_comparison_report_has_print_and_sortable() -> None:
     assert 'id="print-btn"' in html
     assert "table.sortable" in html
     assert 'table class="sortable"' in html
+    assert (
+        '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,' in html
+    )
 
 
 def test_light_theme_uses_darker_green_accent() -> None:

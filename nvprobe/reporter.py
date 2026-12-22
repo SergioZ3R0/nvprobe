@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 from pathlib import Path
@@ -36,6 +37,15 @@ SERIES_COLORS = [
     "#FFE066",
     "#E879F9",
 ]
+
+
+def _logo_data_uri() -> str:
+    """Return the nvProbe logo SVG as a data URI so reports stay self-contained."""
+    try:
+        raw = (Path(__file__).parent / "nvprobe.svg").read_bytes()
+    except OSError:
+        return ""
+    return "data:image/svg+xml;base64," + base64.b64encode(raw).decode("ascii")
 
 
 # ── Report UI assets (theme, print, sortable tables, sidebar) ──
@@ -1993,12 +2003,25 @@ def _render_html(
 
     bench_tables = _render_benchmark_tables(results)
 
+    logo_uri = _logo_data_uri()
+    favicon_tag = (
+        f'<link rel="icon" type="image/svg+xml" href="{logo_uri}">' if logo_uri else ""
+    )
+    logo_img = ""
+    if has_logo:
+        logo_src = logo_uri or "nvprobe.svg"
+        logo_img = (
+            f'<img src="{logo_src}" alt="nvProbe" '
+            'style="width:72px;margin-bottom:0.5rem;">'
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>{title}</title>
+{favicon_tag}
 {_THEME_INIT_SCRIPT}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 {_CHART_WRAPPER_SCRIPT}
@@ -2171,7 +2194,7 @@ footer {{ margin-top: 3rem; padding-top: 1rem; border-top: 1px solid var(--borde
 <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="true" aria-label="Toggle sidebar" title="Toggle sidebar">&#9776;</button>
 <nav class="sidebar" id="sidebar">
     <div class="sidebar-header">
-        {'<img src="nvprobe.svg" alt="nvProbe" style="width:72px;margin-bottom:0.5rem;">' if has_logo else ""}
+        {logo_img}
         <div class="sidebar-title">nvProbe</div>
         <div class="sidebar-subtitle">GPU Benchmark Suite</div>
     </div>
@@ -2398,12 +2421,18 @@ def _render_comparison_html(
 }})();
 </script>"""
 
+    logo_uri = _logo_data_uri()
+    favicon_tag = (
+        f'<link rel="icon" type="image/svg+xml" href="{logo_uri}">' if logo_uri else ""
+    )
+
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>nvProbe Comparison</title>
+{favicon_tag}
 {_THEME_INIT_SCRIPT}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 {_CHART_WRAPPER_SCRIPT}
