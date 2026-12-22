@@ -579,10 +579,15 @@ def subprocess_env() -> dict[str, str]:
     if cuda_libs:
         existing = env.get("LD_LIBRARY_PATH", "")
         existing_parts = [p for p in existing.split(os.pathsep) if p]
-        for lib in cuda_libs:
-            if lib not in existing_parts:
-                existing_parts.insert(0, lib)
-        env["LD_LIBRARY_PATH"] = os.pathsep.join(existing_parts)
+        # CUDA "compat" dirs ship a forward-compat libcuda which can shadow the
+        # real driver (e.g. inside containers); keep them as a last resort.
+        compat_parts = [p for p in cuda_libs if "compat" in Path(p).parts]
+        priority_parts = [p for p in cuda_libs if "compat" not in Path(p).parts]
+        new_parts = [p for p in priority_parts if p not in existing_parts]
+        compat_parts = [p for p in compat_parts if p not in existing_parts]
+        env["LD_LIBRARY_PATH"] = os.pathsep.join(
+            new_parts + existing_parts + compat_parts
+        )
 
     # Set CUDNN_ROOT if nvidia-cudnn-cuXX is pip-installed
     cudnn_root = _find_cudnn_root()

@@ -687,7 +687,9 @@ def slurm_cmd(
 
     if action in ("collect", "full"):
         results = manager.collect_results()
-        console.print(f"[green]Collected {len(results)} results[/green]")
+        console.print(
+            f"[green]Collected results from {results.get('nodes', 0)} node(s)[/green]"
+        )
 
 
 @app.command(name="config")

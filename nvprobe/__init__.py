@@ -1,3 +1,3 @@
 """nvProbe — NVIDIA GPU benchmark suite for CUDA workload automation."""
 
-__version__ = "0.10.0"
+__version__ = "0.10.1"
