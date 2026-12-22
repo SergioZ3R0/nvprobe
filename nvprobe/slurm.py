@@ -315,6 +315,7 @@ def merge_databases(
         env_path = node_dir / "environment.json"
         gpu_count = _count_gpus_in_env(env_path)
         node_db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        node_db.row_factory = sqlite3.Row
 
         rows = node_db.execute(
             "SELECT * FROM results ORDER BY benchmark, gpu_index, precision"
@@ -333,7 +334,7 @@ def merge_databases(
                 """INSERT OR IGNORE INTO results
                    (run_id, identity, benchmark, gpu_model, gpu_index,
                     precision, batch_size, metrics, raw_output,
-                    success, error, elapsed_sec, created_at)
+                    success, error, elapsed_seconds, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     run_id,
@@ -347,7 +348,7 @@ def merge_databases(
                     rd["raw_output"],
                     rd["success"],
                     rd["error"],
-                    rd["elapsed_sec"],
+                    rd["elapsed_seconds"],
                     rd["created_at"],
                 ),
             )
@@ -429,7 +430,7 @@ def _init_merged_db(db: sqlite3.Connection) -> None:
             raw_output TEXT DEFAULT '',
             success INTEGER DEFAULT 1,
             error TEXT DEFAULT '',
-            elapsed_sec REAL DEFAULT 0,
+            elapsed_seconds REAL DEFAULT 0,
             created_at TEXT NOT NULL,
             FOREIGN KEY (run_id) REFERENCES runs(id)
         )
