@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 from pathlib import Path
 from typing import Any
@@ -181,8 +182,12 @@ _CHART_WRAPPER_SCRIPT = r"""<script>
   // Hide entries for hidden datasets from the legend (less clutter with many
   // GPUs/series; visibility is controlled from the chart toolbar dropdowns).
   try {
-    RealChart.defaults.plugins.legend.labels.filter = function (item) {
-      return !item.hidden;
+    RealChart.defaults.plugins.legend.labels.filter = function (item, chartData) {
+      if (!item.hidden) return true;
+      var ds = chartData && chartData.datasets ? chartData.datasets[item.datasetIndex] : null;
+      // Keep entries hidden by the user clickable (so they can be restored);
+      // only hide datasets switched off programmatically by a toolbar filter.
+      return !(ds && ds.nvAutoHidden);
     };
   } catch (e) {}
 
@@ -573,7 +578,7 @@ def _chart_bandwidth(results: list[dict[str, Any]]) -> str:
       var show = true;
       if (filterGpu !== -1 && d.gpu_idx !== filterGpu) show = false;
       if (filterTransfer && d.ttype !== filterTransfer) show = false;
-      return Object.assign({{}}, d, {{hidden: !show}});
+      return Object.assign({{}}, d, {{hidden: !show, nvAutoHidden: !show}});
     }});
     var ctx = document.getElementById('{chart_id}');
     if (!ctx || !window.Chart) return;
@@ -709,7 +714,7 @@ def _chart_stream(results: list[dict[str, Any]]) -> str:
       var show = true;
       if (filterGpu !== -1 && d.gpu_idx !== filterGpu) show = false;
       if (filterOp && d.op !== filterOp) show = false;
-      return Object.assign({{}}, d, {{hidden: !show}});
+      return Object.assign({{}}, d, {{hidden: !show, nvAutoHidden: !show}});
     }});
     var ctx = document.getElementById('{chart_id}');
     if (!ctx || !window.Chart) return;
@@ -863,7 +868,7 @@ def _chart_line_with_filters(
       var show = true;
       if (filterGpu !== -1 && d.gpu_idx !== filterGpu) show = false;
       if (filterPrec !== 'all' && d.precision !== filterPrec) show = false;
-      return Object.assign({{}}, d, {{hidden: !show}});
+      return Object.assign({{}}, d, {{hidden: !show, nvAutoHidden: !show}});
     }});
     var ctx = document.getElementById('{chart_id}');
     if (!ctx || !window.Chart) return;
@@ -965,9 +970,117 @@ def _chart_attention(results: list[dict[str, Any]]) -> str:
     )
 
 
+def _chart_sized_bar(
+    data: list[tuple[int, str, int, float]],
+    *,
+    chart_id: str,
+    selector_id: str,
+    render_fn: str,
+    title: str,
+) -> str:
+    """Grouped GFLOPS bar chart per size with an All GPUs/each GPU selector."""
+    if not data:
+        return ""
+
+    gpu_models: dict[int, str] = {}
+    per_gpu: dict[int, dict[int, float]] = {}
+    for gpu_idx, model, size, value in data:
+        gpu_models.setdefault(gpu_idx, model)
+        per_gpu.setdefault(gpu_idx, {})[size] = value
+
+    gpu_ids = sorted(per_gpu)
+    all_sizes = sorted({d[2] for d in data})
+    datasets = []
+    for pos, gpu_idx in enumerate(gpu_ids):
+        color = SERIES_COLORS[pos % len(SERIES_COLORS)]
+        size_map = per_gpu[gpu_idx]
+        datasets.append(
+            {
+                "label": f"GPU {gpu_idx} ({gpu_models[gpu_idx]})",
+                "data": [size_map.get(s, 0) for s in all_sizes],
+                "backgroundColor": color + "99",
+                "borderColor": color,
+                "borderWidth": 1,
+                "borderRadius": 2,
+                "gpu_idx": gpu_idx,
+            }
+        )
+
+    options = {
+        **_chart_default_opts(),
+        "aspectRatio": 1.8,
+        "scales": {
+            "x": {
+                "grid": {"color": "rgba(255,255,255,0.04)"},
+                "ticks": {
+                    "color": CHART_LABEL,
+                    "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
+                },
+            },
+            "y": {
+                "beginAtZero": True,
+                "title": {
+                    "display": True,
+                    "text": "GFLOPS",
+                    "color": CHART_LABEL,
+                    "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
+                },
+                "grid": {"color": "rgba(255,255,255,0.04)"},
+                "ticks": {
+                    "color": CHART_LABEL,
+                    "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
+                },
+            },
+        },
+    }
+    gpu_opts = "".join(
+        f'<option value="{gi}">GPU {gi} ({html.escape(gpu_models[gi])})</option>'
+        for gi in gpu_ids
+    )
+    datasets_json = json.dumps(datasets)
+    sizes_json = json.dumps([str(s) for s in all_sizes])
+    options_json = json.dumps(options)
+
+    return f"""<details class="chart" open>
+<summary>{title}</summary>
+<div class="chart-toolbar">
+  <label>GPU: <select id="{selector_id}" onchange="{render_fn}(parseInt(this.value))">
+    <option value="-1" selected>All GPUs</option>
+    {gpu_opts}
+  </select></label>
+</div>
+<div class="chart-inner">
+  <canvas id="{chart_id}"></canvas>
+</div>
+</details>
+<script>
+(function() {{
+  var chartInstance = null;
+  var allDatasets = {datasets_json};
+  var labels = {sizes_json};
+  function render(filterGpu) {{
+    var ds = allDatasets.map(function (d) {{
+      var show = filterGpu === -1 || d.gpu_idx === filterGpu;
+      return Object.assign({{}}, d, {{hidden: !show, nvAutoHidden: !show}});
+    }});
+    var el = document.getElementById('{chart_id}');
+    if (!el || !window.Chart) return;
+    if (chartInstance) chartInstance.destroy();
+    chartInstance = new Chart(el.getContext('2d'), {{
+      type: 'bar',
+      data: {{ labels: labels, datasets: ds }},
+      options: {options_json}
+    }});
+  }}
+  window.{render_fn} = render;
+  render(-1);
+}})();
+</script>"""
+
+
 def _chart_hpl(results: list[dict[str, Any]]) -> str:
-    """HPL grouped bar chart per problem size."""
-    data: list[tuple[str, int, float]] = []
+    """HPL grouped bar chart per problem size with GPU selector."""
+    data: list[tuple[int, str, int, float]] = []
     for r in results:
         if not r.get("success"):
             continue
@@ -977,81 +1090,27 @@ def _chart_hpl(results: list[dict[str, Any]]) -> str:
         gflops = metrics.get("gflops")
         size = metrics.get("problem_size")
         if gflops and size:
-            label = f"GPU {r['gpu_index']} ({r['gpu_model']})"
-            data.append((label, int(size), float(gflops)))
+            data.append(
+                (
+                    r["gpu_index"],
+                    r["gpu_model"],
+                    int(size),
+                    float(gflops),
+                )
+            )
 
-    if not data:
-        return ""
-
-    labels = sorted(set(d[0] for d in data))
-    by_label: dict[str, list[tuple[int, float]]] = {l: [] for l in labels}
-    for label, size, gflops in data:
-        by_label[label].append((size, gflops))
-
-    all_sizes = sorted(set(d[1] for d in data))
-    datasets = []
-    for i, label in enumerate(labels):
-        pairs = sorted(by_label[label])
-        size_map = {s: v for s, v in pairs}
-        vals = [size_map.get(s, 0) for s in all_sizes]
-        color = SERIES_COLORS[i % len(SERIES_COLORS)]
-        datasets.append(
-            {
-                "label": label,
-                "data": vals,
-                "backgroundColor": color + "99",
-                "borderColor": color,
-                "borderWidth": 1,
-                "borderRadius": 2,
-            }
-        )
-
-    return _chart_canvas(
-        "bar",
-        {"labels": [str(s) for s in all_sizes], "datasets": datasets},
-        {
-            **_chart_default_opts(),
-            "plugins": {
-                **_chart_default_opts()["plugins"],
-                "legend": {
-                    "labels": {
-                        "color": CHART_LABEL,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
-                    }
-                },
-            },
-            "scales": {
-                "x": {
-                    "grid": {"color": "rgba(255,255,255,0.04)"},
-                    "ticks": {
-                        "color": CHART_LABEL,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
-                    },
-                },
-                "y": {
-                    "beginAtZero": True,
-                    "title": {
-                        "display": True,
-                        "text": "GFLOPS",
-                        "color": CHART_LABEL,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
-                    },
-                    "grid": {"color": "rgba(255,255,255,0.04)"},
-                    "ticks": {
-                        "color": CHART_LABEL,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
-                    },
-                },
-            },
-        },
+    return _chart_sized_bar(
+        data,
+        chart_id="ch-hpl",
+        selector_id="hpl-gpu",
+        render_fn="hplRender",
         title="HPL, High Performance Linpack",
-        aspect_ratio=1.8,
     )
 
 
 def _chart_hpcg(results: list[dict[str, Any]]) -> str:
-    """HPCG grouped bar chart per grid size."""
-    data: list[tuple[str, int, float]] = []
+    """HPCG grouped bar chart per grid size with GPU selector."""
+    data: list[tuple[int, str, int, float]] = []
     for r in results:
         if not r.get("success"):
             continue
@@ -1061,66 +1120,21 @@ def _chart_hpcg(results: list[dict[str, Any]]) -> str:
         gflops = metrics.get("gflops")
         size = metrics.get("grid_size")
         if gflops and size:
-            label = f"GPU {r['gpu_index']} ({r['gpu_model']})"
-            data.append((label, int(size), float(gflops)))
+            data.append(
+                (
+                    r["gpu_index"],
+                    r["gpu_model"],
+                    int(size),
+                    float(gflops),
+                )
+            )
 
-    if not data:
-        return ""
-
-    labels = sorted(set(d[0] for d in data))
-    by_label: dict[str, list[tuple[int, float]]] = {l: [] for l in labels}
-    for label, size, gflops in data:
-        by_label[label].append((size, gflops))
-
-    all_sizes = sorted(set(d[1] for d in data))
-    datasets = []
-    for i, label in enumerate(labels):
-        pairs = sorted(by_label[label])
-        size_map = {s: v for s, v in pairs}
-        vals = [size_map.get(s, 0) for s in all_sizes]
-        color = SERIES_COLORS[i % len(SERIES_COLORS)]
-        datasets.append(
-            {
-                "label": label,
-                "data": vals,
-                "backgroundColor": color + "99",
-                "borderColor": color,
-                "borderWidth": 1,
-                "borderRadius": 2,
-            }
-        )
-
-    return _chart_canvas(
-        "bar",
-        {"labels": [str(s) for s in all_sizes], "datasets": datasets},
-        {
-            **_chart_default_opts(),
-            "scales": {
-                "x": {
-                    "grid": {"color": "rgba(255,255,255,0.04)"},
-                    "ticks": {
-                        "color": CHART_LABEL,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
-                    },
-                },
-                "y": {
-                    "beginAtZero": True,
-                    "title": {
-                        "display": True,
-                        "text": "GFLOPS",
-                        "color": CHART_LABEL,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 12},
-                    },
-                    "grid": {"color": "rgba(255,255,255,0.04)"},
-                    "ticks": {
-                        "color": CHART_LABEL,
-                        "font": {"family": "'IBM Plex Mono', monospace", "size": 11},
-                    },
-                },
-            },
-        },
+    return _chart_sized_bar(
+        data,
+        chart_id="ch-hpcg",
+        selector_id="hpcg-gpu",
+        render_fn="hpcgRender",
         title="HPCG — Conjugate Gradients",
-        aspect_ratio=1.8,
     )
 
 
@@ -1336,228 +1350,282 @@ def _chart_memtest(results: list[dict[str, Any]]) -> str:
 
 
 def _chart_burn(results: list[dict[str, Any]]) -> str:
-    """Burn test time-series chart: SM/MEM clocks and temperature over time."""
-    all_times: list[float] = []
-    all_sm: list[int | None] = []
-    all_mem: list[int | None] = []
-    all_temp: list[int | None] = []
-
+    """Burn test time-series chart per GPU: SM/MEM clocks and temperature."""
+    burn_data: dict[str, dict[str, Any]] = {}
+    gpu_models: dict[int, str] = {}
     for r in results:
         if not r.get("success"):
             continue
         if r["benchmark"] != "burn":
             continue
+        gpu_idx = r["gpu_index"]
+        if str(gpu_idx) in burn_data:
+            continue
         metrics = _parse_metrics(r.get("metrics", "{}"))
         ts = metrics.get("time_series", [])
         if not ts:
             continue
-        all_times = [p["t"] for p in ts]
-        all_sm = [p["sm"] for p in ts]
-        all_mem = [p["mem"] for p in ts]
-        all_temp = [p["temp"] for p in ts]
-        break
+        gpu_models[gpu_idx] = r.get("gpu_model", "unknown")
+        burn_data[str(gpu_idx)] = {
+            "t": [p["t"] for p in ts],
+            "sm": [p.get("sm") for p in ts],
+            "mem": [p.get("mem") for p in ts],
+            "temp": [p.get("temp") for p in ts],
+        }
 
-    if not all_times:
+    if not burn_data:
         return ""
 
-    sm_label = f"GPU {results[0]['gpu_index']} SM Clock"
-    mem_label = f"GPU {results[0]['gpu_index']} Mem Clock"
+    gpu_ids = sorted(gpu_models)
+    default_gpu = gpu_ids[0]
+    gpu_opts = "".join(
+        f'<option value="{gi}" {"selected" if gi == default_gpu else ""}>'
+        f"GPU {gi} ({html.escape(gpu_models[gi])})</option>"
+        for gi in gpu_ids
+    )
+    burn_json = json.dumps(burn_data)
 
     return f"""<details class="chart" open>
 <summary>Burn — Sustained Clock Stability</summary>
+<div class="chart-toolbar">
+  <label>GPU: <select id="burn-gpu" onchange="burnRender(parseInt(this.value))">
+    {gpu_opts}
+  </select></label>
+</div>
 <div class="chart-inner">
   <canvas id="ch-burn"></canvas>
 </div>
 </details>
 <script>
 (function() {{
-  var ctx = document.getElementById('ch-burn');
-  if (!ctx || !window.Chart) return;
-  new Chart(ctx.getContext('2d'), {{
-    type: 'line',
-    data: {{
-      labels: {json.dumps(all_times)},
-      datasets: [
-        {{
-          label: '{sm_label}',
-          data: {json.dumps(all_sm)},
-          borderColor: '{ACCENT}',
-          backgroundColor: 'transparent',
-          borderWidth: 2,
-          pointRadius: 0,
-          tension: 0.1,
-          yAxisID: 'y',
-        }},
-        {{
-          label: '{mem_label}',
-          data: {json.dumps(all_mem)},
-          borderColor: '{ACCENT_WARN}',
-          backgroundColor: 'transparent',
-          borderWidth: 2,
-          pointRadius: 0,
-          tension: 0.1,
-          yAxisID: 'y',
-        }},
-        {{
-          label: 'Temperature (°C)',
-          data: {json.dumps(all_temp)},
-          borderColor: '{ACCENT_FAIL}',
-          backgroundColor: 'transparent',
-          borderWidth: 1.5,
-          borderDash: [4, 4],
-          pointRadius: 0,
-          tension: 0.2,
-          yAxisID: 'y1',
-        }},
-      ]
-    }},
-    options: {{
-      responsive: true,
-      maintainAspectRatio: true,
-      aspectRatio: 1.8,
-      interaction: {{
-        mode: 'index',
-        intersect: false,
+  var chartInstance = null;
+  var burnData = {burn_json};
+
+  function burnRender(gpu) {{
+    var data = burnData[String(gpu)];
+    if (!data) return;
+    var ctx = document.getElementById('ch-burn');
+    if (!ctx || !window.Chart) return;
+    if (chartInstance) chartInstance.destroy();
+    chartInstance = new Chart(ctx.getContext('2d'), {{
+      type: 'line',
+      data: {{
+        labels: data.t,
+        datasets: [
+          {{
+            label: 'GPU ' + gpu + ' SM Clock',
+            data: data.sm,
+            borderColor: '{ACCENT}',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0.1,
+            yAxisID: 'y',
+          }},
+          {{
+            label: 'GPU ' + gpu + ' Mem Clock',
+            data: data.mem,
+            borderColor: '{ACCENT_WARN}',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0.1,
+            yAxisID: 'y',
+          }},
+          {{
+            label: 'Temperature (°C)',
+            data: data.temp,
+            borderColor: '{ACCENT_FAIL}',
+            backgroundColor: 'transparent',
+            borderWidth: 1.5,
+            borderDash: [4, 4],
+            pointRadius: 0,
+            tension: 0.2,
+            yAxisID: 'y1',
+          }},
+        ]
       }},
-      plugins: {{
-        legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}, boxWidth: 14, padding: 12 }} }},
-        tooltip: {{
-          backgroundColor: '#1A1D21',
-          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
-          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-          borderColor: '{BORDER}',
-          borderWidth: 1,
-          padding: 10,
-          cornerRadius: 6,
-          titleColor: '{TEXT}',
-          bodyColor: '{TEXT}',
+      options: {{
+        responsive: true,
+        maintainAspectRatio: true,
+        aspectRatio: 1.8,
+        interaction: {{
+          mode: 'index',
+          intersect: false,
         }},
-      }},
-      scales: {{
-        x: {{
-          title: {{display: true, text: 'Time (s)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
-          grid: {{color: 'rgba(255,255,255,0.04)'}},
-          ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+        plugins: {{
+          legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}, boxWidth: 14, padding: 12 }} }},
+          tooltip: {{
+            backgroundColor: '#1A1D21',
+            titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+            bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
+            borderColor: '{BORDER}',
+            borderWidth: 1,
+            padding: 10,
+            cornerRadius: 6,
+            titleColor: '{TEXT}',
+            bodyColor: '{TEXT}',
+          }},
         }},
-        y: {{
-          title: {{display: true, text: 'Clock (MHz)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
-          grid: {{color: 'rgba(255,255,255,0.04)'}},
-          ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+        scales: {{
+          x: {{
+            title: {{display: true, text: 'Time (s)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
+            grid: {{color: 'rgba(255,255,255,0.04)'}},
+            ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          }},
+          y: {{
+            title: {{display: true, text: 'Clock (MHz)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
+            grid: {{color: 'rgba(255,255,255,0.04)'}},
+            ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          }},
+          y1: {{
+            position: 'right',
+            title: {{display: true, text: 'Temp (°C)', color: '{ACCENT_FAIL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
+            grid: {{display: false}},
+            ticks: {{color: '{ACCENT_FAIL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          }},
         }},
-        y1: {{
-          position: 'right',
-          title: {{display: true, text: 'Temp (°C)', color: '{ACCENT_FAIL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
-          grid: {{display: false}},
-          ticks: {{color: '{ACCENT_FAIL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
-        }},
-      }},
-    }}
-  }});
+      }}
+    }});
+  }}
+
+  window.burnRender = burnRender;
+  burnRender({default_gpu});
 }})();
 </script>"""
 
 
 def _chart_utilization(results: list[dict[str, Any]]) -> str:
-    """Burn test GPU/memory utilization time-series chart (percent)."""
-    all_times: list[float] = []
-    all_gpu: list[int | None] = []
-    all_mem: list[int | None] = []
-    gpu_index = 0
-
+    """Burn test GPU/memory utilization time-series chart per GPU (percent)."""
+    util_data: dict[str, dict[str, Any]] = {}
+    gpu_models: dict[int, str] = {}
     for r in results:
         if not r.get("success"):
             continue
         if r["benchmark"] != "burn":
             continue
+        gpu_idx = r["gpu_index"]
+        if str(gpu_idx) in util_data:
+            continue
         metrics = _parse_metrics(r.get("metrics", "{}"))
         ts = metrics.get("time_series", [])
         if not ts:
             continue
-        all_times = [p["t"] for p in ts]
-        all_gpu = [p.get("gpu_util") for p in ts]
-        all_mem = [p.get("mem_util") for p in ts]
-        gpu_index = r.get("gpu_index", 0)
-        break
+        if not any(
+            p.get("gpu_util") is not None or p.get("mem_util") is not None for p in ts
+        ):
+            continue
+        gpu_models[gpu_idx] = r.get("gpu_model", "unknown")
+        util_data[str(gpu_idx)] = {
+            "t": [p["t"] for p in ts],
+            "gpu": [p.get("gpu_util") for p in ts],
+            "mem": [p.get("mem_util") for p in ts],
+        }
 
-    if not all_times:
+    if not util_data:
         return ""
+
+    gpu_ids = sorted(gpu_models)
+    default_gpu = gpu_ids[0]
+    gpu_opts = "".join(
+        f'<option value="{gi}" {"selected" if gi == default_gpu else ""}>'
+        f"GPU {gi} ({html.escape(gpu_models[gi])})</option>"
+        for gi in gpu_ids
+    )
+    util_json = json.dumps(util_data)
 
     return f"""<details class="chart" open>
 <summary>Burn — GPU Utilization</summary>
+<div class="chart-toolbar">
+  <label>GPU: <select id="utilization-gpu" onchange="utilizationRender(parseInt(this.value))">
+    {gpu_opts}
+  </select></label>
+</div>
 <div class="chart-inner">
   <canvas id="ch-util"></canvas>
 </div>
 </details>
 <script>
 (function() {{
-  var ctx = document.getElementById('ch-util');
-  if (!ctx || !window.Chart) return;
-  new Chart(ctx.getContext('2d'), {{
-    type: 'line',
-    data: {{
-      labels: {json.dumps(all_times)},
-      datasets: [
-        {{
-          label: 'GPU {gpu_index} Utilization (%)',
-          data: {json.dumps(all_gpu)},
-          borderColor: '{ACCENT}',
-          backgroundColor: 'transparent',
-          borderWidth: 2,
-          pointRadius: 0,
-          tension: 0.1,
-          yAxisID: 'y',
-        }},
-        {{
-          label: 'GPU {gpu_index} Memory Utilization (%)',
-          data: {json.dumps(all_mem)},
-          borderColor: '{ACCENT_WARN}',
-          backgroundColor: 'transparent',
-          borderWidth: 2,
-          pointRadius: 0,
-          tension: 0.1,
-          yAxisID: 'y',
-        }},
-      ]
-    }},
-    options: {{
-      responsive: true,
-      maintainAspectRatio: true,
-      aspectRatio: 1.8,
-      interaction: {{
-        mode: 'index',
-        intersect: false,
+  var chartInstance = null;
+  var utilData = {util_json};
+
+  function utilizationRender(gpu) {{
+    var data = utilData[String(gpu)];
+    if (!data) return;
+    var ctx = document.getElementById('ch-util');
+    if (!ctx || !window.Chart) return;
+    if (chartInstance) chartInstance.destroy();
+    chartInstance = new Chart(ctx.getContext('2d'), {{
+      type: 'line',
+      data: {{
+        labels: data.t,
+        datasets: [
+          {{
+            label: 'GPU ' + gpu + ' Utilization (%)',
+            data: data.gpu,
+            borderColor: '{ACCENT}',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0.1,
+            yAxisID: 'y',
+          }},
+          {{
+            label: 'GPU ' + gpu + ' Memory Utilization (%)',
+            data: data.mem,
+            borderColor: '{ACCENT_WARN}',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0.1,
+            yAxisID: 'y',
+          }},
+        ]
       }},
-      plugins: {{
-        legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}, boxWidth: 14, padding: 12 }} }},
-        tooltip: {{
-          enabled: true,
-          backgroundColor: '{SURFACE}',
-          titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
-          bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
-          borderColor: '{BORDER}',
-          borderWidth: 1,
-          padding: 10,
-          cornerRadius: 6,
-          titleColor: '{TEXT}',
-          bodyColor: '{TEXT}',
+      options: {{
+        responsive: true,
+        maintainAspectRatio: true,
+        aspectRatio: 1.8,
+        interaction: {{
+          mode: 'index',
+          intersect: false,
         }},
-      }},
-      scales: {{
-        x: {{
-          title: {{display: true, text: 'Time (s)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
-          grid: {{color: 'rgba(255,255,255,0.04)'}},
-          ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+        plugins: {{
+          legend: {{ labels: {{ color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}, boxWidth: 14, padding: 12 }} }},
+          tooltip: {{
+            enabled: true,
+            backgroundColor: '{SURFACE}',
+            titleFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 13}},
+            bodyFont: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}},
+            borderColor: '{BORDER}',
+            borderWidth: 1,
+            padding: 10,
+            cornerRadius: 6,
+            titleColor: '{TEXT}',
+            bodyColor: '{TEXT}',
+          }},
         }},
-        y: {{
-          min: 0,
-          max: 100,
-          title: {{display: true, text: 'Utilization (%)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
-          grid: {{color: 'rgba(255,255,255,0.04)'}},
-          ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+        scales: {{
+          x: {{
+            title: {{display: true, text: 'Time (s)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
+            grid: {{color: 'rgba(255,255,255,0.04)'}},
+            ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          }},
+          y: {{
+            min: 0,
+            max: 100,
+            title: {{display: true, text: 'Utilization (%)', color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 12}}}},
+            grid: {{color: 'rgba(255,255,255,0.04)'}},
+            ticks: {{color: '{CHART_LABEL}', font: {{family: 'IBM Plex Mono, JetBrains Mono, Fira Code, monospace', size: 11}}}},
+          }},
         }},
-      }},
-    }}
-  }});
+      }}
+    }});
+  }}
+
+  window.utilizationRender = utilizationRender;
+  utilizationRender({default_gpu});
 }})();
 </script>"""
 

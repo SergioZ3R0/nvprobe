@@ -1,6 +1,9 @@
 """Tests for the HTML report UI features (theme, sorting, print, filter)."""
 
 from nvprobe.reporter import (
+    _chart_burn,
+    _chart_hpcg,
+    _chart_hpl,
     _chart_memtest,
     _chart_stream,
     _chart_utilization,
@@ -213,6 +216,7 @@ def test_utilization_chart_uses_report_label_colour() -> None:
         {
             "benchmark": "burn",
             "gpu_index": 0,
+            "gpu_model": "RTX 4070",
             "success": True,
             "metrics": {
                 "time_series": [
@@ -220,9 +224,109 @@ def test_utilization_chart_uses_report_label_colour() -> None:
                     {"t": 1, "gpu_util": 95, "mem_util": 20},
                 ]
             },
-        }
+        },
+        {
+            "benchmark": "burn",
+            "gpu_index": 1,
+            "gpu_model": "RTX 4090",
+            "success": True,
+            "metrics": {
+                "time_series": [
+                    {"t": 0, "gpu_util": 15, "mem_util": 6},
+                    {"t": 1, "gpu_util": 99, "mem_util": 25},
+                ]
+            },
+        },
     ]
     html = _chart_utilization(results)
     assert "ch-util" in html
+    assert 'id="utilization-gpu"' in html
+    assert "utilizationRender" in html
+    assert "GPU 0 (RTX 4070)" in html
+    assert "GPU 1 (RTX 4090)" in html
     assert "#C7D2DC" in html  # CHART_LABEL
     assert "#7C8791" not in html  # old MUTED low-contrast labels
+
+
+def test_burn_chart_has_gpu_selector() -> None:
+    """Burn clock chart must let the user switch GPU and restore its series."""
+    results = [
+        {
+            "benchmark": "burn",
+            "gpu_index": 0,
+            "gpu_model": "RTX 4070",
+            "success": True,
+            "metrics": {
+                "time_series": [
+                    {"t": 0, "sm": 2500, "mem": 10500, "temp": 50},
+                    {"t": 1, "sm": 2450, "mem": 10500, "temp": 55},
+                ]
+            },
+        },
+        {
+            "benchmark": "burn",
+            "gpu_index": 7,
+            "gpu_model": "B200",
+            "success": True,
+            "metrics": {
+                "time_series": [
+                    {"t": 0, "sm": 1800, "mem": 4000, "temp": 45},
+                    {"t": 1, "sm": 1780, "mem": 4000, "temp": 47},
+                ]
+            },
+        },
+    ]
+    html = _chart_burn(results)
+    assert "ch-burn" in html
+    assert 'id="burn-gpu"' in html
+    assert "burnRender" in html
+    assert "GPU 0 (RTX 4070)" in html
+    assert "GPU 7 (B200)" in html
+    assert "GPU ' + gpu + ' SM Clock" in html
+
+
+def test_hpl_and_hpcg_charts_have_gpu_selector() -> None:
+    """HPL/HPCG charts must have an All GPUs/each GPU dropdown."""
+    hpl_results = [
+        {
+            "benchmark": "hpl",
+            "gpu_index": gi,
+            "gpu_model": model,
+            "success": True,
+            "metrics": {"gflops": 1000.0 * (gi + 1), "problem_size": 4096},
+        }
+        for gi, model in [(4, "A100"), (7, "B200")]
+    ]
+    hpl = _chart_hpl(hpl_results)
+    assert "ch-hpl" in hpl
+    assert 'id="hpl-gpu"' in hpl
+    assert "hplRender" in hpl
+    assert "All GPUs" in hpl
+    assert "GPU 4 (A100)" in hpl
+    assert "GPU 7 (B200)" in hpl
+
+    hpcg_results = [
+        {
+            "benchmark": "hpcg",
+            "gpu_index": gi,
+            "gpu_model": model,
+            "success": True,
+            "metrics": {"gflops": 200.0 * (gi + 1), "grid_size": 256},
+        }
+        for gi, model in [(4, "A100"), (7, "B200")]
+    ]
+    hpcg = _chart_hpcg(hpcg_results)
+    assert "ch-hpcg" in hpcg
+    assert 'id="hpcg-gpu"' in hpcg
+    assert "hpcgRender" in hpcg
+    assert "All GPUs" in hpcg
+    assert "GPU 4 (A100)" in hpcg
+    assert "GPU 7 (B200)" in hpcg
+
+
+def test_legend_filter_keeps_user_hidden_entries_clickable() -> None:
+    """Legend filter must only hide auto-hidden datasets, not user-hidden ones."""
+    html = _render_main()
+    assert "nvAutoHidden" in html
+    assert "return !(ds && ds.nvAutoHidden);" in html
+    assert "return !item.hidden;" not in html

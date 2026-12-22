@@ -28,9 +28,7 @@ def test_sample_clocks_parses_utilization() -> None:
         patch("nvprobe.benchmarks.burn.subprocess.run") as mock_run,
         patch("nvprobe.benchmarks.burn.time.sleep") as mock_sleep,
     ):
-        mock_run.return_value = MagicMock(
-            stdout="2520, 10501, 62, 215, 98, 45\n"
-        )
+        mock_run.return_value = MagicMock(stdout="2520, 10501, 62, 215, 98, 45\n")
         mock_sleep.side_effect = lambda _: stop_event.set()
         _sample_clocks(0, samples, 0.0, stop_event, interval=1.0)
 
@@ -162,8 +160,8 @@ def test_chart_utilization_renders() -> None:
     html = _chart_utilization(results)
 
     assert "ch-util" in html
-    assert "GPU 0 Utilization (%)" in html
-    assert "GPU 0 Memory Utilization (%)" in html
+    assert "GPU ' + gpu + ' Utilization (%)" in html
+    assert "GPU ' + gpu + ' Memory Utilization (%)" in html
     assert "95" in html
     assert "97" in html
 
