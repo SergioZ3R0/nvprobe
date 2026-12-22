@@ -18,8 +18,12 @@
 </p>
 
 <div align="center">
-  <img src="https://nvprobe.scszero.com/nvprobe_example.gif" alt="nvprobe interactive report demo" width="800">
+  <video src="https://github.com/user-attachments/assets/5ba135b1-e73e-4983-b5f0-ff66d628b77d" controls muted playsinline width="800"></video>
 </div>
+
+<p align="center">
+  <a href="https://github.com/SergioZ3R0/nvprobe#readme">Watch the demo video</a>
+</p>
 
 ```bash
 pip install nvprobe && nvprobe setup && nvprobe run --local
