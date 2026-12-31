@@ -1,4 +1,4 @@
-# nvProbe Makefile — common operations
+# nvProbe Makefile: common operations
 
 .PHONY: install dev test lint run report clean install-cupy setup
 

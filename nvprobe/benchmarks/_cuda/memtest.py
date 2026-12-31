@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GPU memory test — detects VRAM faults (stuck bits, coupling, data corruption).
+"""GPU memory test: detects VRAM faults (stuck bits, coupling, data corruption).
 
 Test patterns (standard industry methodology):
   - Solid 0x00 / 0xFF: catches stuck-at faults

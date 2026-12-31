@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sustained GPU compute burn — detects thermal/power throttling over time.
+"""Sustained GPU compute burn: detects thermal/power throttling over time.
 
 Runs a dense matmul (cuBLAS SGEMM) in a tight loop for the configured duration
 while a background thread samples GPU clocks, temperature, power draw, and

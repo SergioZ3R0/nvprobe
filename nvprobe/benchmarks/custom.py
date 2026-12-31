@@ -1,4 +1,4 @@
-"""Custom CUDA kernels benchmark — matmul, conv2d, attention microbenchmarks."""
+"""Custom CUDA kernels benchmark: matmul, conv2d, attention microbenchmarks."""
 
 from __future__ import annotations
 

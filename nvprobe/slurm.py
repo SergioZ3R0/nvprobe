@@ -1,4 +1,4 @@
-"""Slurm integration — per-node job submission, monitoring, and result collection.
+"""Slurm integration: per-node job submission, monitoring, and result collection.
 
 Each compute node runs nvprobe locally, creating its own database.
 After all jobs complete, per-node databases are merged into a unified one,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""STREAM memory bandwidth benchmark — measures sustainable bandwidth via copy/scale/add/triad.
+"""STREAM memory bandwidth benchmark: measures sustainable bandwidth via copy/scale/add/triad.
 
 Implements the STREAM benchmark methodology (John D. McCalpin):
   - COPY:   a[i] = b[i]

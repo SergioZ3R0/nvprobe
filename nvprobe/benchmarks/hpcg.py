@@ -119,7 +119,7 @@ def _check_hpcg_memory(grid_size: int, gpu_index: int) -> tuple[bool, str]:
         free_gpu_mb = free_gpu / 1024**2
         return False, (
             f"grid_size={grid_size} requires ~{gpu_need_mb:.0f} MB of GPU memory, "
-            f"only {free_gpu_mb:.0f} MB free — skipping to avoid OOM"
+            f"only {free_gpu_mb:.0f} MB free, skipping to avoid OOM"
         )
 
     # Host memory check (best-effort)
@@ -128,7 +128,7 @@ def _check_hpcg_memory(grid_size: int, gpu_index: int) -> tuple[bool, str]:
         free_host_mb = free_host / 1024**2
         return False, (
             f"grid_size={grid_size} requires ~{host_need_mb:.0f} MB of host RAM, "
-            f"only {free_host_mb:.0f} MB available — skipping to avoid OOM-kill"
+            f"only {free_host_mb:.0f} MB available, skipping to avoid OOM-kill"
         )
 
     return True, ""
@@ -220,7 +220,7 @@ def _run_hpcg_size(
                 f"{detail}",
             )
 
-        # SIGSEGV during GPU init — known limitation on workstation GPUs
+        # SIGSEGV during GPU init: known limitation on workstation GPUs
         rc = getattr(exc, "returncode", 0)
         if rc == -11 or rc == 139:
             return BenchmarkResult(
@@ -256,7 +256,7 @@ def _run_hpcg_size(
 
 
 class HpcgBenchmark(BaseBenchmark):
-    """Wrapper around NVIDIA HPCG benchmark (xhpcg) — requires MPI."""
+    """Wrapper around NVIDIA HPCG benchmark (xhpcg), requires MPI."""
 
     name = "hpcg"
     uses_precision_batch = False
@@ -297,7 +297,7 @@ class HpcgBenchmark(BaseBenchmark):
                         precision=precision,
                         batch_size=batch_size,
                         success=False,
-                        error=f"all grid sizes skipped — {reason}",
+                        error=f"all grid sizes skipped: {reason}",
                     )
                 continue
 

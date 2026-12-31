@@ -1,4 +1,4 @@
-"""Sustained GPU compute burn benchmark — detects thermal/power throttling over time."""
+"""Sustained GPU compute burn benchmark: detects thermal/power throttling over time."""
 
 from __future__ import annotations
 

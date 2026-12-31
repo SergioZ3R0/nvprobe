@@ -1,4 +1,4 @@
-"""AI Accelerator Score — normalized performance calculator.
+"""AI Accelerator Score: normalized performance calculator.
 
 Implements the performance scoring methodology for AI accelerators:
   - Per-Precision Compute Throughput (C[p])

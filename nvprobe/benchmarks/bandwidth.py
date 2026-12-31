@@ -1,4 +1,4 @@
-"""Bandwidth benchmark — measures memory bandwidth (host↔device, device↔device)."""
+"""Bandwidth benchmark: measures memory bandwidth (host↔device, device↔device)."""
 
 from __future__ import annotations
 

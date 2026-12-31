@@ -1,4 +1,4 @@
-"""GPU memory test benchmark — detects VRAM faults via multiple test patterns."""
+"""GPU memory test benchmark: detects VRAM faults via multiple test patterns."""
 
 from __future__ import annotations
 

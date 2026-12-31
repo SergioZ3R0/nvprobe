@@ -1,4 +1,4 @@
-"""Benchmark runner — orchestrates execution via local or Slurm."""
+"""Benchmark runner: orchestrates execution via local or Slurm."""
 
 from __future__ import annotations
 

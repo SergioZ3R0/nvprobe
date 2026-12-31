@@ -1,4 +1,4 @@
-"""Tests for STREAM benchmark — command construction and output parsing."""
+"""Tests for STREAM benchmark: command construction and output parsing."""
 
 import json
 import sys

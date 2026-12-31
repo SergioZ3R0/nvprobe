@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Memory bandwidth benchmark — measures host↔device and device↔device transfer rates.
+"""Memory bandwidth benchmark: measures host↔device and device↔device transfer rates.
 
 Uses methodology inspired by NVIDIA NVbandwidth and cuda-samples/bandwidthTest:
   - CUDA Events for GPU-accurate timing

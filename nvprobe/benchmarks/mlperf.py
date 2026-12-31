@@ -77,7 +77,7 @@ def _register_cudnn_once(mlperf_cmd: str, cudnn_root: str) -> None:
         )
     except Exception:
         pass
-    # Create sentinel even on failure — avoid hammering mlcr on every retry
+    # Create sentinel even on failure, avoid hammering mlcr on every retry
     try:
         sentinel_dir = os.path.dirname(_CUDNN_REGISTERED_SENTINEL)
         os.makedirs(sentinel_dir, exist_ok=True)

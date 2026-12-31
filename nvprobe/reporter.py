@@ -777,7 +777,7 @@ def _chart_stream(results: list[dict[str, Any]]) -> str:
     )
 
     return f"""<details class="chart" open>
-<summary>STREAM — Sustainable Memory Bandwidth</summary>
+<summary>STREAM: Sustainable Memory Bandwidth</summary>
 <div class="chart-toolbar">
   <label>GPU: <select id="stream-gpu" onchange="streamFilterGpu(parseInt(this.value))">
     <option value="-1">All GPUs</option>
@@ -1144,7 +1144,7 @@ def _chart_hpcg(results: list[dict[str, Any]]) -> str:
         chart_id="ch-hpcg",
         selector_id="hpcg-gpu",
         render_fn="hpcgRender",
-        title="HPCG — Conjugate Gradients",
+        title="HPCG: Conjugate Gradients",
     )
 
 
@@ -1245,7 +1245,7 @@ def _chart_mlperf(results: list[dict[str, Any]]) -> str:
 </script>"""
 
     return f"""<details class="chart" open>
-<summary>MLPerf Inference — Throughput & Accuracy</summary>
+<summary>MLPerf Inference: Throughput & Accuracy</summary>
 <div class="chart-inner">
   <canvas id="{chart_id}"></canvas>
 </div>
@@ -1291,7 +1291,7 @@ def _chart_memtest(results: list[dict[str, Any]]) -> str:
     per_gpu_json = json.dumps(per_gpu)
 
     return f"""<details class="chart" open>
-<summary>Memtest — VRAM Integrity</summary>
+<summary>Memtest: VRAM Integrity</summary>
 <div class="chart-toolbar">
   <label>GPU: <select id="memtest-gpu" onchange="memtestRender(parseInt(this.value))">
     {gpu_opts}
@@ -1396,7 +1396,7 @@ def _chart_burn(results: list[dict[str, Any]]) -> str:
     burn_json = json.dumps(burn_data)
 
     return f"""<details class="chart" open>
-<summary>Burn — Sustained Clock Stability</summary>
+<summary>Burn: Sustained Clock Stability</summary>
 <div class="chart-toolbar">
   <label>GPU: <select id="burn-gpu" onchange="burnRender(parseInt(this.value))">
     {gpu_opts}
@@ -1545,7 +1545,7 @@ def _chart_utilization(results: list[dict[str, Any]]) -> str:
     util_json = json.dumps(util_data)
 
     return f"""<details class="chart" open>
-<summary>Burn — GPU Utilization</summary>
+<summary>Burn: GPU Utilization</summary>
 <div class="chart-toolbar">
   <label>GPU: <select id="utilization-gpu" onchange="utilizationRender(parseInt(this.value))">
     {gpu_opts}
@@ -1833,7 +1833,7 @@ def generate_report(
         results = db.get_results(latest_run["id"])
         env_info = json.loads(latest_run.get("environment") or "{}")
 
-    report_title = title or f"nvProbe Report — {latest_run['name']}"
+    report_title = title or f"nvProbe Report: {latest_run['name']}"
 
     run_id_actual = latest_run["id"]
     run_dir = output_dir / f"run-{run_id_actual}"
@@ -1973,28 +1973,28 @@ def _render_html(
         nvlink = g.get("nvlink_active_links")
         gpu_rows += (
             f"<tr><td>{g['index']}</td><td>{g['model']}</td><td>{g['memory_total_mb']} MB</td>"
-            f"<td>{sm if sm is not None else '—'} MHz</td>"
-            f"<td>{mem if mem is not None else '—'} MHz</td>"
-            f"<td>{pwr if pwr is not None else '—'} W</td>"
-            f"<td>{ecc if ecc else '—'}</td>"
-            f"<td>{f'Gen{gen} x{width}' if (gen and width) else '—'}</td>"
-            f"<td>{nvlink if nvlink is not None else '—'}</td></tr>\n"
+            f"<td>{sm if sm is not None else '-'} MHz</td>"
+            f"<td>{mem if mem is not None else '-'} MHz</td>"
+            f"<td>{pwr if pwr is not None else '-'} W</td>"
+            f"<td>{ecc if ecc else '-'}</td>"
+            f"<td>{f'Gen{gen} x{width}' if (gen and width) else '-'}</td>"
+            f"<td>{nvlink if nvlink is not None else '-'}</td></tr>\n"
         )
 
     chart_html = ""
     _CHART_NAMES = [
         ("summary", "Summary Dashboard"),
         ("bandwidth", "Memory Bandwidth"),
-        ("stream", "STREAM — Sustainable Memory Bandwidth"),
-        ("burn", "Burn — Clock Stability"),
-        ("utilization", "Burn — GPU Utilization"),
-        ("memtest", "Memtest — VRAM Integrity"),
+        ("stream", "STREAM: Sustainable Memory Bandwidth"),
+        ("burn", "Burn: Clock Stability"),
+        ("utilization", "Burn: GPU Utilization"),
+        ("memtest", "Memtest: VRAM Integrity"),
         ("matmul", "Matrix Multiplication"),
         ("tiled_matmul", "Tiled MatMul (Shared Memory)"),
         ("attention", "Scaled Dot-Product Attention"),
-        ("hpl", "HPL — High Performance Linpack"),
-        ("hpcg", "HPCG — Conjugate Gradients"),
-        ("mlperf", "MLPerf Inference — Throughput"),
+        ("hpl", "HPL: High Performance Linpack"),
+        ("hpcg", "HPCG: Conjugate Gradients"),
+        ("mlperf", "MLPerf Inference: Throughput"),
     ]
     for key, _label in _CHART_NAMES:
         content = charts.get(key)
@@ -2524,10 +2524,10 @@ tr:hover td {{ background: rgba(57,255,136,0.04); }}
 <h2>Performance Comparison</h2>
 {chart_html if chart_html else '<p style="color:var(--muted);font-family:var(--font-mono)">No comparable data found between runs.</p>'}
 
-<h2>Results A — {run_a["name"]}</h2>
+<h2>Results A: {run_a["name"]}</h2>
 {_render_benchmark_tables(results_a)}
 
-<h2>Results B — {run_b["name"]}</h2>
+<h2>Results B: {run_b["name"]}</h2>
 {_render_benchmark_tables(results_b)}
 
 <div class="compare-actions">

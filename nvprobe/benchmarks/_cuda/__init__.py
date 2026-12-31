@@ -1,1 +1,1 @@
-"""nvProbe CUDA test modules — called as subprocesses by benchmark runners."""
+"""nvProbe CUDA test modules: called as subprocesses by benchmark runners."""

@@ -357,7 +357,7 @@ def _ensure_pip_package(pip_name: str) -> bool:
 
     Returns ``True`` if the package was already installed or installed
     successfully.  Returns ``False`` on any failure (no network, no
-    permissions, etc.) — *never raises*.
+    permissions, etc.), *never raises*.
     """
 
     if not pip_name or not pip_name.strip():
@@ -554,7 +554,7 @@ def subprocess_env() -> dict[str, str]:
     cuda_libs.extend(_find_nvshmem_libs())
 
     # Add MPI lib paths (for HPL/HPCG binaries compiled against MPI).
-    # Only derive paths from mpirun (NOT srun — srun is the Slurm launcher,
+    # Only derive paths from mpirun (NOT srun, srun is the Slurm launcher,
     # its location is unrelated to MPI libraries).
     for mpi_name in ["mpirun"]:
         mpi_bin = shutil.which(mpi_name)

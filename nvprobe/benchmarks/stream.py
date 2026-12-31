@@ -1,4 +1,4 @@
-"""STREAM benchmark — measures sustainable memory bandwidth via copy/scale/add/triad."""
+"""STREAM benchmark: measures sustainable memory bandwidth via copy/scale/add/triad."""
 
 from __future__ import annotations
 

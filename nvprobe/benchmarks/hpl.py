@@ -143,7 +143,7 @@ def _run_hpl_size(
         stdout = getattr(exc, "stdout", "") or ""
         detail = stderr.strip()[-500:] if stderr else stdout.strip()[-500:]
 
-        # SIGSEGV during GPU init — known limitation on workstation GPUs
+        # SIGSEGV during GPU init: known limitation on workstation GPUs
         rc = getattr(exc, "returncode", 0)
         if rc == -11 or rc == 139:
             return BenchmarkResult(
@@ -179,7 +179,7 @@ def _run_hpl_size(
 
 
 class HplBenchmark(BaseBenchmark):
-    """Wrapper around NVIDIA HPL benchmark (xhpl) — requires MPI."""
+    """Wrapper around NVIDIA HPL benchmark (xhpl), requires MPI."""
 
     name = "hpl"
     uses_precision_batch = False

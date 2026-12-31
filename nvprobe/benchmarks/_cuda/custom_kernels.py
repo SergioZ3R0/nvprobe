@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Custom CUDA kernels benchmark — matmul, conv2d, attention microbenchmarks.
+"""Custom CUDA kernels benchmark: matmul, conv2d, attention microbenchmarks.
 
 Uses methodology inspired by cuBLAS best practices and GPU microbenchmarking:
   - CUDA Events for GPU-accurate timing

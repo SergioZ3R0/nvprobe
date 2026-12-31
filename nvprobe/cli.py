@@ -12,7 +12,7 @@ from nvprobe import __version__
 
 app = typer.Typer(
     name="nvprobe",
-    help="nvProbe — run CUDA workloads, generate reports, compare hardware.",
+    help="nvProbe: run CUDA workloads, generate reports, compare hardware.",
     no_args_is_help=True,
     context_settings={"help_option_names": ["-h", "--help"]},
 )
@@ -247,9 +247,9 @@ def _do_init(force: bool = False) -> None:
     (base / "reports").mkdir(exist_ok=True)
 
     console.print(f"\n[green]Project structure created in {base}/[/green]")
-    console.print(f"  {base}/configs/   — YAML config files")
-    console.print(f"  {base}/results/   — benchmark results (SQLite, CSV, JSON)")
-    console.print(f"  {base}/reports/   — HTML reports + logo")
+    console.print(f"  {base}/configs/   : YAML config files")
+    console.print(f"  {base}/results/   : benchmark results (SQLite, CSV, JSON)")
+    console.print(f"  {base}/reports/   : HTML reports + logo")
     console.print()
     console.print("Edit [bold]nvprobe/configs/local.yaml[/bold] then run:")
     console.print("  nvprobe run --config nvprobe/configs/local.yaml --local")
@@ -532,7 +532,7 @@ def setup(
     import shutil
     import subprocess
 
-    console.print(f"[bold green]nvprobe v{__version__} — full setup[/bold green]\n")
+    console.print(f"[bold green]nvprobe v{__version__}: full setup[/bold green]\n")
 
     # --- Step 1: Detect CUDA and install cupy ---
     console.print("[bold]Step 1: Detect CUDA[/bold]")
@@ -711,7 +711,7 @@ def config_validate(
     try:
         cfg = load_config(config)
         benchmarks = [b.name for b in cfg.benchmarks]
-        console.print(f"[green]Config valid[/green] — {config}")
+        console.print(f"[green]Config valid[/green]: {config}")
         console.print(f"  Name:        {cfg.name}")
         console.print(f"  Precisions:  {', '.join(cfg.precisions)}")
         console.print(f"  Batch sizes: {', '.join(str(b) for b in cfg.batch_sizes)}")
