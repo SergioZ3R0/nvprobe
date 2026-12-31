@@ -144,6 +144,7 @@
             gap: 0.5rem;
             margin-bottom: 20px;
         }
+        .stats-wrap { margin-bottom: 10px; }
         .badge {
             display: inline-block;
             padding: 4px 14px;
@@ -157,6 +158,8 @@
         .badge-cuda { background: rgba(57,255,136,0.12); color: var(--accent); }
         .badge-hpc { background: rgba(255,176,32,0.12); color: var(--accent-warn); }
         .badge-ml { background: rgba(255,92,92,0.12); color: var(--accent-fail); }
+        a.badge { text-decoration: none; }
+        a.badge:hover { filter: brightness(1.2); }
 
         section { padding: 80px 0; }
         section h2 { font-size: 2rem; font-weight: 700; margin-bottom: 48px; text-align: center; font-family: var(--font-mono); color: var(--accent); }
@@ -392,6 +395,12 @@
                 detect thermal throttling, benchmark MLPerf inference, and generate
                 interactive HTML reports, all from a single CLI.
             </p>
+            <div class="badge-wrap stats-wrap">
+                <a class="badge badge-cuda" id="stat-total-downloads" href="https://pypi.org/project/nvprobe/" target="_blank" rel="noopener">48k downloads</a>
+                <a class="badge badge-cuda" id="stat-monthly-downloads" href="https://pypi.org/project/nvprobe/" target="_blank" rel="noopener">515/month</a>
+                <a class="badge badge-hpc" id="stat-stars" href="https://github.com/SergioZ3R0/nvprobe/stargazers" target="_blank" rel="noopener">8 stars</a>
+                <a class="badge badge-hpc" id="stat-forks" href="https://github.com/SergioZ3R0/nvprobe/network/members" target="_blank" rel="noopener">1 fork</a>
+            </div>
             <div class="badge-wrap">
                 <span class="badge badge-py">Python 3.10+</span>
                 <span class="badge badge-cuda">CUDA 12 / 13</span>
@@ -690,6 +699,30 @@
 
             cursor.style.display = 'none';
             typeNext();
+        })();
+    </script>
+
+    <script>
+        (function loadProjectStats() {
+            if (!window.fetch) return;
+            var stats = [
+                {id: 'stat-total-downloads', url: 'https://img.shields.io/pepy/dt/nvprobe.json', suffix: ' downloads'},
+                {id: 'stat-monthly-downloads', url: 'https://img.shields.io/pypi/dm/nvprobe.json', suffix: ''},
+                {id: 'stat-stars', url: 'https://img.shields.io/github/stars/SergioZ3R0/nvprobe.json', suffix: ' stars', singular: ' star'},
+                {id: 'stat-forks', url: 'https://img.shields.io/github/forks/SergioZ3R0/nvprobe.json', suffix: ' forks', singular: ' fork'}
+            ];
+            stats.forEach(function(stat) {
+                var el = document.getElementById(stat.id);
+                if (!el) return;
+                fetch(stat.url)
+                    .then(function(resp) { return resp.ok ? resp.json() : null; })
+                    .then(function(data) {
+                        if (!data || !data.message) return;
+                        var suffix = (data.message === '1' && stat.singular) ? stat.singular : stat.suffix;
+                        el.textContent = data.message + suffix;
+                    })
+                    .catch(function() {});
+            });
         })();
     </script>
 
