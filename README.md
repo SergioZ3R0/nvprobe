@@ -45,15 +45,15 @@ pip install nvprobe && nvprobe setup && nvprobe run --local
 | **Memtest** | **Burn** | **AI Accelerator Score** |
 | VRAM integrity: solid, checkerboard, random, walking-1 patterns | Sustained clock stability, thermal/power throttling detection, GPU/memory utilization | Normalized performance scoring vs H100 baseline |
 
-- **Bundled CUDA runtime** &mdash; CuPy `[ctk]` via pip, no system toolkit required
-- **Auto-downloaded HPC tools** &mdash; NVIDIA HPC Benchmarks cached in `~/.nvprobe/tools/`
-- **Interactive HTML reports** &mdash; Chart.js charts with GPU / transfer / precision dropdowns and oscilloscope-style glow
-- **GPU diagnostics** &mdash; max clocks, power limits, ECC state, PCIe link speed, NVLink active links captured per run
-- **Memory integrity** &mdash; memtest with solid, checkerboard, random, and walking-1 patterns to detect VRAM faults
-- **Thermal soak** &mdash; sustained burn test with time-series clock/temp/power tracking, throttling detection, and GPU/memory utilization monitoring
-- **A/B comparison** &mdash; compare two result sets side-by-side
-- **Slurm integration** &mdash; generate, submit, monitor, collect from HPC clusters
-- **SQLite storage** &mdash; all results persisted; CSV / JSON export
+- **Bundled CUDA runtime** : CuPy `[ctk]` via pip, no system toolkit required
+- **Auto-downloaded HPC tools** : NVIDIA HPC Benchmarks cached in `~/.nvprobe/tools/`
+- **Interactive HTML reports** : Chart.js charts with GPU / transfer / precision dropdowns and oscilloscope-style glow
+- **GPU diagnostics** : max clocks, power limits, ECC state, PCIe link speed, NVLink active links captured per run
+- **Memory integrity** : memtest with solid, checkerboard, random, and walking-1 patterns to detect VRAM faults
+- **Thermal soak** : sustained burn test with time-series clock/temp/power tracking, throttling detection, and GPU/memory utilization monitoring
+- **A/B comparison** : compare two result sets side-by-side
+- **Slurm integration** : generate, submit, monitor, collect from HPC clusters
+- **SQLite storage** : all results persisted; CSV / JSON export
 
 ## Quick Start
 
@@ -86,14 +86,14 @@ pip install -e . && nvprobe setup && nvprobe run --local
 
 Chart.js canvas-based charts with interactive controls:
 
-- **Bandwidth** &mdash; filter by GPU and transfer type (H2D / D2H / D2D)
-- **STREAM** &mdash; filter by GPU and operation (COPY / SCALE / ADD / TRIAD)
-- **MatMul / Attention** &mdash; filter by GPU and precision (fp32 / fp16)
-- **Burn** &mdash; time-series line chart of SM/MEM clocks and temperature over sustained load
-- **GPU Utilization** &mdash; time-series line chart of GPU and memory utilization percentages over sustained load
-- **Memtest** &mdash; bar chart of detected VRAM errors per test pattern
-- **Range slider** &mdash; zoom into any x-axis region
-- **Moving average** &mdash; smoother trend lines for dense data
+- **Bandwidth** : filter by GPU and transfer type (H2D / D2H / D2D)
+- **STREAM** : filter by GPU and operation (COPY / SCALE / ADD / TRIAD)
+- **MatMul / Attention** : filter by GPU and precision (fp32 / fp16)
+- **Burn** : time-series line chart of SM/MEM clocks and temperature over sustained load
+- **GPU Utilization** : time-series line chart of GPU and memory utilization percentages over sustained load
+- **Memtest** : bar chart of detected VRAM errors per test pattern
+- **Range slider** : zoom into any x-axis region
+- **Moving average** : smoother trend lines for dense data
 
 ## YAML Config
 
@@ -150,8 +150,8 @@ nvprobe/
 
 ## Notes
 
-- **HPL / HPCG** &mdash; NVIDIA HPC Benchmarks binaries are validated for datacenter GPUs (A100, H100, B200, L40S…). They may crash (SIGSEGV) on RTX series. Bandwidth and custom kernels work on any CUDA GPU.
-- **MLPerf cuDNN** &mdash; `mlcr` discovers cuDNN via system CUDA paths. If installed via `pip install nvidia-cudnn-cuXX`, pre-register with: `mlcr get,cudnn,nvidia --input=$(python3 -c 'import nvidia.cudnn; print(nvidia.cudnn.__path__[0]'))`
+- **HPL / HPCG** : NVIDIA HPC Benchmarks binaries are validated for datacenter GPUs (A100, H100, B200, L40S…). They may crash (SIGSEGV) on RTX series. Bandwidth and custom kernels work on any CUDA GPU.
+- **MLPerf cuDNN** : `mlcr` discovers cuDNN via system CUDA paths. If installed via `pip install nvidia-cudnn-cuXX`, pre-register with: `mlcr get,cudnn,nvidia --input=$(python3 -c 'import nvidia.cudnn; print(nvidia.cudnn.__path__[0]'))`
 
 ## Requirements
 
