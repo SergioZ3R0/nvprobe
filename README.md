@@ -13,6 +13,10 @@
 <p align="center">
   <a href="https://pypi.org/project/nvprobe/"><img src="https://img.shields.io/badge/PyPI-3775A9?style=flat&logo=pypi&logoColor=white" alt="PyPI"></a>
   <a href="https://pypi.org/project/nvprobe/"><img src="https://img.shields.io/pypi/pyversions/nvprobe?style=flat&label=Python" alt="Python"></a>
+  <a href="https://pypi.org/project/nvprobe/"><img src="https://img.shields.io/pepy/dt/nvprobe?style=flat&label=total%20downloads" alt="PyPI total downloads"></a>
+  <a href="https://pypi.org/project/nvprobe/"><img src="https://img.shields.io/pypi/dm/nvprobe?style=flat&label=downloads" alt="PyPI downloads/month"></a>
+  <a href="https://github.com/SergioZ3R0/nvprobe/stargazers"><img src="https://img.shields.io/github/stars/SergioZ3R0/nvprobe?style=flat" alt="GitHub stars"></a>
+  <a href="https://github.com/SergioZ3R0/nvprobe/network/members"><img src="https://img.shields.io/github/forks/SergioZ3R0/nvprobe?style=flat" alt="GitHub forks"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat" alt="License"></a>
   <img src="https://img.shields.io/badge/CUDA-12%20%7C%2013-76b900?style=flat&logo=nvidia" alt="CUDA">
 </p>
